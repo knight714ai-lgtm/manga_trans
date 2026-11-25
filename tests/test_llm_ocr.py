@@ -3,13 +3,18 @@ import json
 import unittest
 from types import SimpleNamespace
 
+from unittest import mock
+
 import numpy as np
 
 from ballontranslator.modules.ocr.ocr_llm import LLMOCR
 from ballontranslator.modules.exceptions import (
     LLMAuthenticationError,
     LLMModelRequiredError,
+    LLMQuotaExhaustedError,
+    LLMRequestRejectedError,
 )
+from ballontranslator.modules.llm_chat import LLMChatRequestError
 from ballontranslator.utils.config import pcfg
 from ballontranslator.utils.llm_profiles import DEFAULT_OCR_PROMPT, default_codex_profile, default_profile
 from ballontranslator.utils.textblock import TextBlock
@@ -291,5 +296,76 @@ class LLMOCRTest(unittest.TestCase):
 
         self.assertEqual(block.text, ['original'])
         self.assertEqual(len(ocr.completions.calls), 1)
+
+    def test_ocr_respects_429_delay_and_stops_on_quota_or_403_404(self):
+        self.ocr.set_param_value('retry attempts', 3)
+        self.ocr.set_param_value('retry timeout', 7.0)
+        profile = self.ocr.profile
+        img = np.zeros((2, 2, 3), dtype=np.uint8)
+        messages = self.ocr._messages(img, profile)
+
+        rate_limit_err = LLMChatRequestError(SimpleNamespace(
+            status_code=429,
+            response=SimpleNamespace(
+                status_code=429,
+                headers={'Retry-After': '15'},
+                json=lambda: {},
+                text='rate limit',
+            ),
+        ))
+        waits = []
+        with mock.patch.object(
+            self.ocr,
+            'request_chat_completion',
+            side_effect=[
+                rate_limit_err,
+                SimpleNamespace(content='ocr text', usage=None),
+            ],
+        ) as request, mock.patch.object(self.ocr, '_wait', side_effect=waits.append):
+            result = self.ocr._request_with_retries(
+                profile, messages, failure_label='LLM OCR',
+            )
+        self.assertEqual(result, 'ocr text')
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(waits, [16.0])
+
+        long_err = LLMChatRequestError(SimpleNamespace(
+            status_code=429,
+            response=SimpleNamespace(
+                status_code=429,
+                headers={'Retry-After': '305'},
+                json=lambda: {},
+                text='quota',
+            ),
+        ))
+        with mock.patch.object(
+            self.ocr, 'request_chat_completion', side_effect=long_err,
+        ) as request, mock.patch.object(self.ocr, '_wait') as wait_mock:
+            with self.assertRaises(LLMQuotaExhaustedError):
+                self.ocr._request_with_retries(
+                    profile, messages, failure_label='LLM OCR',
+                )
+        self.assertEqual(request.call_count, 1)
+        wait_mock.assert_not_called()
+
+        for status in (403, 404):
+            rejected = LLMChatRequestError(SimpleNamespace(
+                status_code=status,
+                response=SimpleNamespace(
+                    status_code=status,
+                    headers={},
+                    json=lambda: {'error': {'message': 'not found'}},
+                    text='',
+                ),
+            ))
+            with mock.patch.object(
+                self.ocr, 'request_chat_completion', side_effect=rejected,
+            ) as request, mock.patch.object(self.ocr, '_wait') as wait_mock:
+                with self.assertRaises(LLMRequestRejectedError):
+                    self.ocr._request_with_retries(
+                        profile, messages, failure_label='LLM OCR',
+                    )
+            self.assertEqual(request.call_count, 1)
+            wait_mock.assert_not_called()
 if __name__ == '__main__':
     unittest.main()

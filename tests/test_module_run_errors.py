@@ -1,14 +1,22 @@
+import threading
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import numpy as np
+from qtpy.QtWidgets import QApplication
 
-from ballontranslator.modules.exceptions import ModuleRunError
+from ballontranslator.modules.exceptions import (
+    LLMApiKeyRequiredError,
+    LLMModelRequiredError,
+    LLMRequestStopped,
+    LLMUserActionRequiredError,
+    ModuleRunError,
+)
 from ballontranslator.modules.ocr.base import OCRBase, postprocess_ocr_text
-from ballontranslator.modules.exceptions import LLMApiKeyRequiredError, LLMModelRequiredError
 from ballontranslator.modules.textdetector.base import TextDetectorBase
 from ballontranslator.ui import module_manager
-from ballontranslator.utils import global_callbacks
+from ballontranslator.utils import global_callbacks, shared
 from ballontranslator.utils.config import ModuleConfig, OCRTextPostprocess, RunStatus, pcfg
 from ballontranslator.utils.proj_imgtrans import ProjImgTrans
 from ballontranslator.utils.registry import ModuleSpec
@@ -243,6 +251,172 @@ class ModuleRunErrorTest(unittest.TestCase):
                 project.save_inpainted.assert_called_once()
                 self.assertEqual(project.save_mask.call_args.args[0], 'inside.png')
                 self.assertEqual(project.save_inpainted.call_args.args[0], 'inside.png')
+
+
+class FailedTranslationReportingTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    @staticmethod
+    def _translation_only_config() -> ModuleConfig:
+        config = ModuleConfig()
+        for index in range(4):
+            config.set_stage_enabled(index, index == 2)
+        return config
+
+    def _project(self, pages=('page1.png', 'page2.png')) -> ProjImgTrans:
+        project = ProjImgTrans()
+        project.pages = {
+            name: [TextBlock(xyxy=[0, 0, 10, 10], text=['source'])]
+            for name in pages
+        }
+        project._image_info = {name: {'finish_code': 0} for name in project.pages}
+        project.read_img = Mock(return_value=np.zeros((8, 8, 3), dtype=np.uint8))
+        return project
+
+    def _manager_with_workers(self, project: ProjImgTrans, translator):
+        manager = module_manager.ModuleManager(project)
+        self.addCleanup(manager.deleteLater)
+        manager.progress_msgbox = SimpleNamespace(hide=Mock())
+        manager.textdetect_thread = module_manager.TextDetectThread()
+        manager.ocr_thread = module_manager.OCRThread()
+        manager.translate_thread = module_manager.TranslateThread()
+        manager.inpaint_thread = module_manager.InpaintThread()
+        manager.translate_thread.module = manager.translate_thread.translator = translator
+        manager.imgtrans_thread = module_manager.ImgtransThread(
+            manager.textdetect_thread,
+            manager.ocr_thread,
+            manager.translate_thread,
+            manager.inpaint_thread,
+        )
+        manager.imgtrans_thread.imgtrans_proj = project
+        manager.imgtrans_thread.num_pages = len(project.pages)
+        for worker in (
+            manager.textdetect_thread,
+            manager.ocr_thread,
+            manager.translate_thread,
+            manager.inpaint_thread,
+            manager.imgtrans_thread,
+        ):
+            self.addCleanup(worker.deleteLater)
+        return manager
+
+    def test_serial_pipeline_reports_single_failed_page_once(self) -> None:
+        config = self._translation_only_config()
+        project = self._project(('page1.png', 'page2.png'))
+
+        def translate_blocks(blk_list, *, project=None, page_key=None, full_page=False):
+            if page_key == 'page1.png':
+                raise RuntimeError('transient failure')
+            blk_list[0].translation = 'translated'
+
+        translator = SimpleNamespace(
+            name='fake_translator',
+            lang_source='Japanese',
+            lang_target='English',
+            low_vram_mode=False,
+            is_computational_intensive=Mock(return_value=True),
+            delay=Mock(return_value=0),
+            set_stop_event=Mock(),
+            translate_textblk_lst=Mock(side_effect=translate_blocks),
+            on_page_translation_finished=Mock(),
+        )
+        manager = self._manager_with_workers(project, translator)
+
+        with patch.object(module_manager, 'cfg_module', config), \
+                patch.object(pcfg, 'module', config), \
+                patch.dict(global_callbacks._REGISTERED_CALLBACKS, clear=True), \
+                patch.object(module_manager, 'create_error_dialog'), \
+                patch.object(module_manager, 'create_info_dialog') as show_info, \
+                patch.object(module_manager.LOGGER, 'warning') as log_warning, \
+                patch.object(shared, 'HEADLESS', False):
+            manager.imgtrans_thread.imgtrans_proj = project
+            manager.imgtrans_thread.clearStopRequest()
+            manager.imgtrans_thread.process_idx_to_page_idx = {}
+            manager.imgtrans_thread._imgtrans_pipeline()
+            manager.finishImgtransPipeline()
+            manager.finishImgtransPipeline()
+
+        self.assertEqual(manager.failed_translation_pages(), ['page1.png'])
+        show_info.assert_called_once()
+        message = show_info.call_args.args[0]
+        self.assertIn('1', message)
+        self.assertIn('page1.png', message)
+        self.assertIn('Continue', message)
+        log_warning.assert_called_once()
+
+        # Headless mode logs warning without opening a dialog, and a new run resets the list.
+        manager._failed_pages_reported = False
+        project2 = self._project(('page1.png', 'page2.png'))
+        translator.translate_textblk_lst.side_effect = None
+        with patch.object(module_manager, 'cfg_module', config), \
+                patch.object(pcfg, 'module', config), \
+                patch.dict(global_callbacks._REGISTERED_CALLBACKS, clear=True), \
+                patch.object(module_manager, 'create_info_dialog') as show_info, \
+                patch.object(shared, 'HEADLESS', True):
+            manager.imgtrans_thread.imgtrans_proj = project2
+            manager.imgtrans_thread.clearStopRequest()
+            manager.imgtrans_thread.process_idx_to_page_idx = {}
+            manager.imgtrans_thread._imgtrans_pipeline()
+            manager.finishImgtransPipeline()
+
+        self.assertEqual(manager.failed_translation_pages(), [])
+        show_info.assert_not_called()
+
+    def test_parallel_pipeline_ignores_user_stop_and_reports_on_action_required(self) -> None:
+        config = self._translation_only_config()
+        project = self._project(('page1.png', 'page2.png', 'page3.png'))
+
+        def translate_blocks(blk_list, *, project=None, page_key=None, full_page=False):
+            if page_key == 'page1.png':
+                raise RuntimeError('boom')
+            if page_key == 'page2.png':
+                raise LLMRequestStopped()
+            raise LLMUserActionRequiredError('quota gone')
+
+        translator = SimpleNamespace(
+            name='fake_translator',
+            lang_source='Japanese',
+            lang_target='English',
+            low_vram_mode=False,
+            is_computational_intensive=Mock(return_value=False),
+            delay=Mock(return_value=0),
+            set_stop_event=Mock(),
+            translate_textblk_lst=Mock(side_effect=translate_blocks),
+            on_page_translation_finished=Mock(),
+        )
+        manager = self._manager_with_workers(project, translator)
+        stop_event = threading.Event()
+        manager.translate_thread.imgtrans_proj = project
+        manager.translate_thread.num_process_pages = 3
+        manager.translate_thread.finished_counter = 0
+        manager.translate_thread.pipeline_stop_event = stop_event
+        manager.translate_thread.pipeline_pagekey_queue = ['page1.png', 'page2.png', 'page3.png']
+        manager.imgtrans_thread.stop_event = stop_event
+
+        with patch.object(module_manager, 'cfg_module', config), \
+                patch.object(pcfg, 'module', config), \
+                patch.object(module_manager, 'create_error_dialog'), \
+                patch.object(module_manager, 'create_info_dialog') as show_info, \
+                patch.object(module_manager.LOGGER, 'warning'), \
+                patch.object(shared, 'HEADLESS', False):
+            manager.translate_thread._run_translate_pipeline()
+            manager.on_imgtrans_thread_stopped()
+
+        # page2.png raised LLMRequestStopped and must NOT be counted as failed.
+        self.assertEqual(manager.failed_translation_pages(), ['page1.png', 'page3.png'])
+        show_info.assert_called_once()
+
+    def test_failed_page_summary_truncates_beyond_twenty_pages(self) -> None:
+        manager = module_manager.ModuleManager(ProjImgTrans())
+        self.addCleanup(manager.deleteLater)
+        pages = [f'p{i:02d}.png' for i in range(25)]
+        msg = manager._format_failed_translation_message(pages)
+        self.assertIn('25', msg)
+        self.assertIn('p19.png', msg)
+        self.assertNotIn('p20.png', msg)
+        self.assertIn('5 more', msg)
 
 
 if __name__ == '__main__':

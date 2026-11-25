@@ -444,6 +444,7 @@ class ProgramConfig(Config):
     let_writing_mode_flag: int = 0
     let_family_flag: int = 0
     let_autolayout_flag: bool = True
+    let_autolayout_measured_fit: bool = False
     let_letter_case: str = OCRTextPostprocess.NONE
     let_show_only_custom_fonts_flag: bool = False
     let_textstyle_indep_flag: bool = False
@@ -696,8 +697,17 @@ def json_dump_program_config(obj, **kwargs):
     return json.dumps(obj, default=lambda o: _default(o), ensure_ascii=False, **kwargs)
 
 
-def save_config():
+def _remove_tmp_file(tmp_path: str) -> None:
+    if osp.exists(tmp_path):
+        try:
+            os.remove(tmp_path)
+        except OSError as remove_err:
+            LOGGER.warning(f'Failed to remove temporary file {tmp_path}: {remove_err}')
+
+
+def save_config() -> bool:
     global pcfg
+    tmp_save_tgt = shared.CONFIG_PATH + '.tmp'
     try:
         pcfg.global_fontformat.text_effects = without_project_raster_effects(
             pcfg.global_fontformat.text_effects
@@ -705,39 +715,41 @@ def save_config():
         config_dir = osp.dirname(shared.CONFIG_PATH)
         if config_dir and not osp.exists(config_dir):
             os.makedirs(config_dir)
-        tmp_save_tgt = shared.CONFIG_PATH + '.tmp'
         with open(tmp_save_tgt, 'w', encoding='utf8') as f:
             f.write(json_dump_program_config(pcfg))
+        os.replace(tmp_save_tgt, shared.CONFIG_PATH)
     except Exception as e:
+        _remove_tmp_file(tmp_save_tgt)
         LOGGER.error(f'Failed save config to {tmp_save_tgt}: {e}')
         LOGGER.error(traceback.format_exc())
         return False
-    
-    os.replace(tmp_save_tgt, shared.CONFIG_PATH)
+
     LOGGER.debug('Config saved')
     return True
 
-def save_text_styles(raise_exception = False):
+
+def save_text_styles(raise_exception: bool = False) -> bool:
     global pcfg, text_styles
+    tmp_save_tgt = pcfg.text_styles_path + '.tmp'
     try:
         for style in text_styles:
             style.text_effects = without_project_raster_effects(
                 style.text_effects
             )
         style_dir = osp.dirname(pcfg.text_styles_path)
-        if not osp.exists(style_dir):
+        if style_dir and not osp.exists(style_dir):
             os.makedirs(style_dir)
-        tmp_save_tgt = pcfg.text_styles_path + '.tmp'
         with open(tmp_save_tgt, 'w', encoding='utf8') as f:
             f.write(json_dump_nested_obj(text_styles))
-
+        os.replace(tmp_save_tgt, pcfg.text_styles_path)
     except Exception as e:
+        _remove_tmp_file(tmp_save_tgt)
         LOGGER.error(f'Failed save text style to {tmp_save_tgt}: {e}')
         LOGGER.error(traceback.format_exc())
         if raise_exception:
             raise e
         return False
 
-    os.replace(tmp_save_tgt, pcfg.text_styles_path)
     LOGGER.info('Text style saved')
+    return True
     return True

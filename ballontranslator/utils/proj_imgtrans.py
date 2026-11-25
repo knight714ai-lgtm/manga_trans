@@ -1009,15 +1009,23 @@ class ProjImgTrans:
         self.save()
         self._load_identity = object()
         
-    def save(self, keep_exist_as_backup=False):
+    def save(self, keep_exist_as_backup: bool = False) -> None:
         if not osp.exists(self.directory):
             raise ProjectDirNotExistException
         tmp_save_tgt = self.proj_path + '.tmp'
+        project_data = self.to_dict()
         try:
             with open(tmp_save_tgt, "w", encoding="utf-8") as f:
-                f.write(json.dumps(self.to_dict(), ensure_ascii=False, cls=TextBlkEncoder))
-        except:
-            raise Exception(f'Failed to write {self.to_dict()}')
+                f.write(json.dumps(project_data, ensure_ascii=False, cls=TextBlkEncoder))
+        except Exception as e:
+            if osp.exists(tmp_save_tgt):
+                try:
+                    os.remove(tmp_save_tgt)
+                except OSError as remove_err:
+                    LOGGER.warning(
+                        f'Failed to remove temporary project file {tmp_save_tgt}: {remove_err}'
+                    )
+            raise RuntimeError(f'Failed to save project file {self.proj_path}: {e}') from e
         if osp.exists(self.proj_path) and keep_exist_as_backup:
             os.replace(self.proj_path, self.proj_path + '.backup')
             os.replace(tmp_save_tgt, self.proj_path)

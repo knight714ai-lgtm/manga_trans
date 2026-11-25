@@ -103,11 +103,29 @@ from ballontranslator.utils.textblock import TextBlock
 from ballontranslator.utils.llm_profiles import default_profile
 
 
+class _FakeBubbleControl:
+    def cancel_drag(self) -> None:
+        pass
+
+
+class _FakeShapeControl:
+    def __init__(self) -> None:
+        self.blk_item = None
+        self.bubble_control = _FakeBubbleControl()
+
+    def setBlkItem(self, blk_item) -> None:
+        self.blk_item = blk_item
+
+    def showControls(self) -> None:
+        pass
+
+
 class _PanelCanvas:
     def __init__(self) -> None:
         self.stack = QUndoStack()
         self.selected = []
         self.gv = QWidget()
+        self.txtblkShapeControl = _FakeShapeControl()
 
     def push_undo_command(self, command) -> None:
         self.stack.push(command)

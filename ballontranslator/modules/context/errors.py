@@ -1,55 +1,227 @@
-"""Provider-agnostic context-window error classification."""
+"""Provider-agnostic context-window and retry-policy error classification."""
 
+from email.utils import parsedate_to_datetime
+import math
 import re
+import time
+from typing import Any, Dict, List, Optional, Tuple
 
 
 class ContextLengthError(RuntimeError):
     """A provider rejected a request because its input context is too long."""
 
 
-def provider_error_message(error) -> str:
-    response = getattr(error, 'response', None)
-    if response is not None:
-        try:
-            data = response.json()
-            if isinstance(data, dict):
-                nested = data.get('error')
-                if isinstance(nested, dict) and nested.get('message'):
-                    return str(nested['message'])
-                if data.get('message'):
-                    return str(data['message'])
-        except Exception:
-            pass
-        text = getattr(response, 'text', '')
-        if text:
-            return str(text)
-    return str(error)
+def _unwrap_provider_error(error: Any) -> Any:
+    provider_error = getattr(error, 'provider_error', None)
+    return provider_error if provider_error is not None else error
 
 
-def provider_error_code(error) -> str:
-    values = [getattr(error, 'code', '')]
-    body = getattr(error, 'body', None)
-    if isinstance(body, dict):
-        values.extend((body.get('code', ''), body.get('type', '')))
-        nested = body.get('error')
+def _iter_error_dicts(payload: Any) -> Tuple[Dict[str, Any], ...]:
+    """Return error dicts from a dict or list-wrapped error payload."""
+    items = payload if isinstance(payload, (list, tuple)) else (payload,)
+    result: List[Dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        result.append(item)
+        nested = item.get('error')
         if isinstance(nested, dict):
-            values.extend((nested.get('code', ''), nested.get('type', '')))
+            result.append(nested)
+    return tuple(result)
 
+
+def _error_payload_dicts(error: Any) -> Tuple[Dict[str, Any], ...]:
+    error = _unwrap_provider_error(error)
+    dicts: List[Dict[str, Any]] = []
+    body = getattr(error, 'body', None)
+    if body is not None:
+        dicts.extend(_iter_error_dicts(body))
     response = getattr(error, 'response', None)
     if response is not None:
         try:
             data = response.json()
         except Exception:
             data = None
-        if isinstance(data, dict):
-            values.extend((data.get('code', ''), data.get('type', '')))
-            nested = data.get('error')
-            if isinstance(nested, dict):
-                values.extend((nested.get('code', ''), nested.get('type', '')))
+        if data is not None:
+            dicts.extend(_iter_error_dicts(data))
+    return tuple(dicts)
+
+
+def provider_status_code(error: Any) -> Optional[int]:
+    """Return the HTTP status code associated with a provider error, if known."""
+    error = _unwrap_provider_error(error)
+    response = getattr(error, 'response', None)
+    status_code = getattr(error, 'status_code', None)
+    if status_code is None and response is not None:
+        status_code = getattr(response, 'status_code', None)
+    if status_code is not None:
+        try:
+            return int(status_code)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def provider_error_message(error: Any) -> str:
+    error = _unwrap_provider_error(error)
+    for item in _error_payload_dicts(error):
+        nested = item.get('error')
+        if isinstance(nested, dict) and nested.get('message'):
+            return str(nested['message'])
+        if item.get('message'):
+            return str(item['message'])
+    response = getattr(error, 'response', None)
+    if response is not None:
+        text = getattr(response, 'text', '')
+        if text:
+            return str(text)
+    return str(error)
+
+
+def provider_error_code(error: Any) -> str:
+    error = _unwrap_provider_error(error)
+    values = [getattr(error, 'code', '')]
+    for item in _error_payload_dicts(error):
+        values.extend((item.get('code', ''), item.get('type', ''), item.get('status', '')))
     return ' '.join(str(value).lower() for value in values if value)
 
 
-def is_context_length_error(error) -> bool:
+def _parse_duration_seconds(raw_value: Any) -> Optional[float]:
+    if isinstance(raw_value, (int, float)) and not isinstance(raw_value, bool):
+        seconds = float(raw_value)
+        return seconds if math.isfinite(seconds) and seconds >= 0 else None
+    if not isinstance(raw_value, str):
+        return None
+    match = re.match(r'^\s*(\d+(?:\.\d+)?)\s*(ms|seconds?|secs?|s|minutes?|mins?|min)?\s*$', raw_value, re.IGNORECASE)
+    if match is None:
+        return None
+    value = float(match.group(1))
+    unit = (match.group(2) or 's').lower()
+    if unit == 'ms':
+        value /= 1000.0
+    elif unit.startswith('min'):
+        value *= 60.0
+    return value if math.isfinite(value) and value >= 0 else None
+
+
+def _header_value(headers: Any, name: str) -> Optional[str]:
+    if headers is None:
+        return None
+    target = name.lower()
+    if hasattr(headers, 'items'):
+        for key, value in headers.items():
+            if str(key).lower() == target:
+                return str(value)
+    elif hasattr(headers, 'get'):
+        val = headers.get(name) or headers.get(target)
+        if val is not None:
+            return str(val)
+    return None
+
+
+def provider_retry_delay(error: Any) -> Optional[float]:
+    """Extract the provider-requested retry delay in seconds, if specified.
+
+    Checks HTTP ``retry-after`` / ``retry-after-ms`` headers, Google RPC
+    ``RetryInfo.retryDelay`` entries in dict or list-wrapped error bodies, and
+    ``retry in Xs`` phrases in the error message.
+
+    >>> provider_retry_delay(RuntimeError('Please retry in 43.164290187s.'))
+    43.164290187
+    >>> provider_retry_delay(RuntimeError('transient network glitch')) is None
+    True
+    """
+    error = _unwrap_provider_error(error)
+    response = getattr(error, 'response', None)
+    headers = getattr(response, 'headers', None) if response is not None else None
+    if headers is not None:
+        retry_after = _header_value(headers, 'retry-after')
+        if retry_after is not None:
+            parsed = _parse_duration_seconds(retry_after)
+            if parsed is not None:
+                return parsed
+            try:
+                target_dt = parsedate_to_datetime(retry_after)
+                if target_dt is not None:
+                    return max(0.0, target_dt.timestamp() - time.time())
+            except (TypeError, ValueError, OverflowError):
+                pass
+        retry_after_ms = _header_value(headers, 'retry-after-ms')
+        if retry_after_ms is not None:
+            try:
+                ms_val = float(str(retry_after_ms).strip())
+                if math.isfinite(ms_val) and ms_val >= 0:
+                    return ms_val / 1000.0
+            except (TypeError, ValueError):
+                pass
+
+    for item in _error_payload_dicts(error):
+        details = item.get('details')
+        if not isinstance(details, list):
+            continue
+        for detail in details:
+            if not isinstance(detail, dict):
+                continue
+            detail_type = str(detail.get('@type', ''))
+            if 'retryinfo' in detail_type.lower() or 'retryDelay' in detail:
+                parsed = _parse_duration_seconds(detail.get('retryDelay'))
+                if parsed is not None:
+                    return parsed
+
+    for text in (provider_error_message(error), str(error)):
+        match = re.search(
+            r'\b(?:please\s+)?retry\s+in\s+(\d+(?:\.\d+)?)\s*(ms|seconds?|secs?|s|minutes?|mins?|min)\b',
+            text,
+            re.IGNORECASE,
+        )
+        if match is not None:
+            parsed = _parse_duration_seconds(f'{match.group(1)}{match.group(2)}')
+            if parsed is not None:
+                return parsed
+    return None
+
+
+def is_daily_quota_exhausted(error: Any) -> bool:
+    """Return whether a provider error indicates an exhausted per-day quota.
+
+    >>> is_daily_quota_exhausted(RuntimeError('Exceeded per-day quota for model'))
+    True
+    >>> is_daily_quota_exhausted(RuntimeError('Rate limit: requests per minute'))
+    False
+    """
+    error = _unwrap_provider_error(error)
+    for item in _error_payload_dicts(error):
+        details = item.get('details')
+        if not isinstance(details, list):
+            continue
+        for detail in details:
+            if not isinstance(detail, dict):
+                continue
+            quota_ids = [detail.get('quotaId')]
+            violations = detail.get('violations')
+            if isinstance(violations, list):
+                for violation in violations:
+                    if isinstance(violation, dict):
+                        quota_ids.append(violation.get('quotaId'))
+            for quota_id in quota_ids:
+                if quota_id and 'perday' in str(quota_id).lower():
+                    return True
+
+    for text in (provider_error_message(error), str(error)):
+        lowered = text.lower()
+        patterns = (
+            r'\bper[-\s]?day\b.{0,40}\b(?:quota|limit|requests?)\b',
+            r'\b(?:quota|limit|requests?)\b.{0,40}\bper[-\s]?day\b',
+            r'\bdaily\s+(?:quota|limit|requests?\s+limit)\b',
+            r'\brequests?\s+per\s+day\b',
+            r'\bgeneraterequestsperday\b',
+        )
+        if any(re.search(pattern, lowered) for pattern in patterns):
+            return True
+    return False
+
+
+def is_context_length_error(error: Any) -> bool:
     """Recognize only provider errors that clearly describe oversized input.
 
     >>> is_context_length_error(RuntimeError('maximum context length exceeded'))
@@ -58,15 +230,7 @@ def is_context_length_error(error) -> bool:
     False
     """
 
-    response = getattr(error, 'response', None)
-    status_code = getattr(error, 'status_code', None)
-    if status_code is None and response is not None:
-        status_code = getattr(response, 'status_code', None)
-    if status_code is not None:
-        try:
-            status_code = int(status_code)
-        except (TypeError, ValueError):
-            status_code = None
+    status_code = provider_status_code(error)
     if status_code is not None and status_code not in (400, 413, 422):
         return False
 

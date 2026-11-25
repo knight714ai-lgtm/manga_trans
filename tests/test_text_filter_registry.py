@@ -173,6 +173,16 @@ class TextFilterRegistryTest(unittest.TestCase):
             with self.assertRaises(FilterMetadataError):
                 self._registry(builtin, custom).specs
 
+    def _create_symlink(self, link_path: Path, target_path: Path) -> None:
+        try:
+            link_path.symlink_to(target_path)
+        except OSError as error:
+            if getattr(error, 'winerror', None) == 1314:
+                self.skipTest(
+                    'Creating symlinks on Windows requires elevated privileges or Developer Mode.'
+                )
+            raise
+
     def test_custom_symlink_and_path_mismatch_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -182,7 +192,7 @@ class TextFilterRegistryTest(unittest.TestCase):
             custom.mkdir()
             outside = root / 'filter_link.py'
             outside.write_text(_plugin_source('custom:link'), encoding='utf-8')
-            (custom / 'filter_link.py').symlink_to(outside)
+            self._create_symlink(custom / 'filter_link.py', outside)
             (custom / 'filter_wrong.py').write_text(
                 _plugin_source('custom:different'), encoding='utf-8'
             )
@@ -260,7 +270,7 @@ class TextFilterRegistryTest(unittest.TestCase):
             self.assertIs(registry._spec_by_id['custom:demo'], spec)
 
             path.unlink()
-            path.symlink_to(replacement)
+            self._create_symlink(path, replacement)
             with self.assertRaisesRegex(FilterUnavailableError, 'source path'):
                 registry.resolve(FilterEffect('custom:demo'))
 

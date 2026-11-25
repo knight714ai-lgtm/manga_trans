@@ -42,6 +42,22 @@ from ballontranslator.utils.text_processing import half_len, seg_text, is_cjk
 from ballontranslator.utils.text_layout import layout_text
 
 
+def uses_measured_layout(blk: Union[TextBlock, TextBlkItem]) -> bool:
+    """Return whether a block uses measured fitting instead of legacy layout.
+
+    >>> uses_measured_layout(TextBlock(det_model='koharu'))
+    True
+    >>> uses_measured_layout(TextBlock(det_model='ctd'))
+    False
+    """
+    target = blk.blk if isinstance(blk, TextBlkItem) else blk
+    return (
+        target.det_model == 'koharu'
+        or bool(target.bubble_layout)
+        or bool(pcfg.let_autolayout_measured_fit)
+    )
+
+
 def build_path_reorder_map(
     touched_ids: Sequence[int],
     item_count: int,
@@ -551,7 +567,7 @@ class SceneTextManager(QObject):
             blk_item.idx = len(self.textblk_item_list)
         else:
             translation = ''
-            measured_layout = self.auto_textlayout_flag and (blk.det_model == 'koharu' or blk.bubble_layout)
+            measured_layout = self.auto_textlayout_flag and uses_measured_layout(blk)
             use_bubble_frame = measured_layout and blk._bounding_rect is None
             fit_rect = blk.bounding_rect() if measured_layout else None
             if self.auto_textlayout_flag and self.auto_textlayout_legacy and not blk.vertical and not measured_layout:
@@ -838,7 +854,7 @@ class SceneTextManager(QObject):
         self.formatpanel.resolve_text_transform_edits_for_history_change()
         selected_blks = self.canvas.selected_text_items()
         selected_blks = [blk for blk in selected_blks if not blk.fontformat.vertical
-                         or blk.blk.det_model == 'koharu' or blk.blk.bubble_layout]
+                         or uses_measured_layout(blk)]
         if len(selected_blks) > 0:
             editors = [self.pairwidget_list[item.idx].e_trans for item in selected_blks]
             self.canvas.push_undo_command(AutoLayoutCommand(selected_blks, editors, self.layout_textblk))
@@ -889,10 +905,12 @@ class SceneTextManager(QObject):
     def layout_textblk(self, blkitem: TextBlkItem, text: Optional[str] = None, mask: Optional[np.ndarray] = None, bounding_rect: Optional[List] = None, region_rect: Optional[List] = None, *, use_bubble_frame: bool = False) -> Optional[bool]:
         
         '''
-        Koharu and explicit constraints use measured flow; other blocks retain legacy layout.
+        Blocks matching uses_measured_layout() (Koharu, explicit bubble constraints,
+        or when pcfg.let_autolayout_measured_fit is enabled) use measured flow;
+        other blocks retain legacy layout.
         '''
 
-        if blkitem.blk.det_model == 'koharu' or blkitem.blk.bubble_layout:
+        if uses_measured_layout(blkitem):
             if text is not None and text != blkitem.toPlainText():
                 blkitem.setPlainText(text)
             if not blkitem.toPlainText().strip():

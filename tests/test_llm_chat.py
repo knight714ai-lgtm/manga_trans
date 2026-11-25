@@ -5,9 +5,15 @@ from unittest import mock
 
 import httpx
 
+from ballontranslator.modules.context.errors import (
+    is_daily_quota_exhausted,
+    provider_retry_delay,
+)
 from ballontranslator.modules.exceptions import (
     LLMAuthenticationError,
     LLMOutputLimitError,
+    LLMQuotaExhaustedError,
+    LLMRequestRejectedError,
     LLMRequestStopped,
 )
 from ballontranslator.modules.llm_chat import (
@@ -44,6 +50,7 @@ class RequesterHarness(LLMChatRequester):
             'delay': 0.0,
             'max requests per minute': 0,
             'proxy': '',
+            'retry timeout': 7.0,
         }
         self.logs = []
         self.logger = SimpleNamespace(
@@ -313,6 +320,7 @@ class LLMChatRequesterTest(unittest.TestCase):
             api_key='sk-demo',
             base_url='https://api.openai.com/v1',
             http_client=http_client,
+            max_retries=0,
         )
 
     def test_full_chat_endpoint_is_requested_once(self):
@@ -360,6 +368,186 @@ class LLMChatRequesterTest(unittest.TestCase):
 
         with self.assertRaises(LLMRequestStopped):
             self.requester._wait(5)
+
+    def test_provider_retry_delay_and_daily_quota_parsing(self):
+        gemini_body = [{
+            'error': {
+                'code': 429,
+                'status': 'RESOURCE_EXHAUSTED',
+                'message': (
+                    'Quota exceeded for metric: generativelanguage.googleapis.com/'
+                    'generate_content_free_tier_requests, limit: 15, '
+                    'model: gemini-3.1-flash-lite. Please retry in 43.164290187s.'
+                ),
+                'details': [
+                    {
+                        '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+                        'quotaId': 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier',
+                        'quotaValue': '15',
+                    },
+                    {
+                        '@type': 'type.googleapis.com/google.rpc.RetryInfo',
+                        'retryDelay': '43s',
+                    },
+                ],
+            }
+        }]
+        gemini_err = LLMChatRequestError(SimpleNamespace(
+            status_code=429,
+            body=gemini_body,
+            response=SimpleNamespace(
+                status_code=429,
+                headers={},
+                json=lambda: gemini_body,
+                text='',
+            ),
+        ))
+        self.assertEqual(provider_retry_delay(gemini_err), 43.0)
+        self.assertFalse(is_daily_quota_exhausted(gemini_err))
+
+        header_err = SimpleNamespace(
+            status_code=429,
+            response=SimpleNamespace(
+                status_code=429,
+                headers={'Retry-After': '12.5'},
+                json=lambda: {},
+                text='rate limit',
+            ),
+        )
+        self.assertEqual(provider_retry_delay(header_err), 12.5)
+
+        header_ms_err = SimpleNamespace(
+            status_code=429,
+            response=SimpleNamespace(
+                status_code=429,
+                headers={'Retry-After-Ms': '2500'},
+                json=lambda: {},
+                text='rate limit',
+            ),
+        )
+        self.assertEqual(provider_retry_delay(header_ms_err), 2.5)
+
+        msg_err = SimpleNamespace(
+            status_code=429,
+            response=SimpleNamespace(
+                status_code=429,
+                headers={},
+                json=lambda: {'error': {'message': 'Please retry in 43.16s.'}},
+                text='',
+            ),
+        )
+        self.assertAlmostEqual(provider_retry_delay(msg_err), 43.16)
+
+        plain_err = RuntimeError('temporary connection reset')
+        self.assertIsNone(provider_retry_delay(plain_err))
+
+        daily_err = SimpleNamespace(
+            status_code=429,
+            body=[{
+                'error': {
+                    'details': [{
+                        '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+                        'violations': [{
+                            'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier',
+                        }],
+                    }],
+                },
+            }],
+            response=SimpleNamespace(status_code=429, headers={}, json=lambda: {}, text=''),
+        )
+        self.assertTrue(is_daily_quota_exhausted(daily_err))
+
+    def test_handle_retry_error_policy_for_429_403_404_and_quota(self):
+        err_429 = LLMChatRequestError(SimpleNamespace(
+            status_code=429,
+            body=[{'error': {'details': [{'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '43s'}]}}],
+            response=SimpleNamespace(status_code=429, headers={}, json=lambda: {}, text='rate limit'),
+        ))
+        waits = []
+        with mock.patch.object(self.requester, '_wait', side_effect=waits.append):
+            self.requester._handle_retry_error(
+                err_429, 1, 5, profile=self.profile, model='gemini-3.1-flash-lite',
+            )
+        self.assertEqual(waits, [44.0])
+
+        # 429 without delay falls back to exponential backoff capped at 60s.
+        bare_429 = LLMChatRequestError(SimpleNamespace(
+            status_code=429,
+            response=SimpleNamespace(status_code=429, headers={}, json=lambda: {'error': {'message': 'slow down'}}, text=''),
+        ))
+        backoff_waits = []
+        with mock.patch.object(self.requester, '_wait', side_effect=backoff_waits.append):
+            for attempt in range(1, 5):
+                self.requester._handle_retry_error(
+                    bare_429, attempt, 6, profile=self.profile, model='demo',
+                )
+        self.assertEqual(backoff_waits, [7.0, 14.0, 28.0, 56.0])
+
+        # Edge cases for 429 backoff without provider delay:
+        # retry timeout == 0 floors at 1s; retry timeout > 60s is not clamped to 60s.
+        zero_waits = []
+        self.requester.values['retry timeout'] = 0.0
+        with mock.patch.object(self.requester, '_wait', side_effect=zero_waits.append):
+            for attempt in range(1, 4):
+                self.requester._handle_retry_error(
+                    bare_429, attempt, 5, profile=self.profile, model='demo',
+                )
+        self.assertEqual(zero_waits, [1.0, 2.0, 4.0])
+
+        high_waits = []
+        self.requester.values['retry timeout'] = 90.0
+        with mock.patch.object(self.requester, '_wait', side_effect=high_waits.append):
+            for attempt in range(1, 3):
+                self.requester._handle_retry_error(
+                    bare_429, attempt, 5, profile=self.profile, model='demo',
+                )
+        self.assertEqual(high_waits, [90.0, 90.0])
+        self.requester.values['retry timeout'] = 7.0
+
+        # Delay > 300s or daily quota raises immediately without waiting.
+        long_429 = LLMChatRequestError(SimpleNamespace(
+            status_code=429,
+            response=SimpleNamespace(status_code=429, headers={'Retry-After': '301'}, json=lambda: {}, text=''),
+        ))
+        with mock.patch.object(self.requester, '_wait') as wait_mock:
+            with self.assertRaises(LLMQuotaExhaustedError):
+                self.requester._handle_retry_error(long_429, 1, 5, profile=self.profile, model='demo')
+            wait_mock.assert_not_called()
+
+        for status in (403, 404):
+            rejected = LLMChatRequestError(SimpleNamespace(
+                status_code=status,
+                response=SimpleNamespace(status_code=status, headers={}, json=lambda: {'error': {'message': 'nope'}}, text=''),
+            ))
+            with mock.patch.object(self.requester, '_wait') as wait_mock:
+                with self.assertRaises(LLMRequestRejectedError) as caught:
+                    self.requester._handle_retry_error(rejected, 1, 5, profile=self.profile, model='bad-model')
+                self.assertEqual(caught.exception.status_code, status)
+                wait_mock.assert_not_called()
+
+    def test_sliding_window_rpm_waits_for_oldest_and_expires_old_timestamps(self):
+        self.requester.values['max requests per minute'] = 2
+        clock = [100.0]
+        waits = []
+
+        def fake_time():
+            return clock[0]
+
+        def fake_wait(seconds):
+            waits.append(seconds)
+            clock[0] += seconds
+
+        with mock.patch('ballontranslator.modules.llm_chat.time.time', side_effect=fake_time), \
+                mock.patch.object(self.requester, '_wait', side_effect=fake_wait):
+            self.requester._respect_delay()  # t=100
+            clock[0] = 130.0
+            self.requester._respect_delay()  # t=130 (2 in window)
+            clock[0] = 140.0
+            self.requester._respect_delay()  # t=140 -> waits 20s until oldest (100) is 60s old -> t=160
+            clock[0] = 221.0
+            self.requester._respect_delay()  # t=221 -> >60s passed since 130 & 160, no wait
+
+        self.assertEqual(waits, [20.0])
 
 
 if __name__ == '__main__':

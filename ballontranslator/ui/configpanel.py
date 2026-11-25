@@ -1106,6 +1106,17 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
         )
         self.let_autolayout_checker.stateChanged.connect(self.on_autolayout_changed)
 
+        self.let_autolayout_measured_fit_checker, sublock = typesettingConfigPanel.addCheckBox(
+            self.tr('Measured fitting for all detectors'),
+            discription=self.tr(
+                'Fit text by measuring it inside the detected text box for non-Koharu detectors too, '
+                'including vertical text. May shrink text more than the legacy layout.'
+            ),
+        )
+        self.let_autolayout_measured_fit_checker.stateChanged.connect(
+            self.on_autolayout_measured_fit_changed
+        )
+
         self.let_textstyle_indep_checker, _ = typesettingConfigPanel.addCheckBox(self.tr('Independent text styles for each projects'))
         self.let_textstyle_indep_checker.stateChanged.connect(self.on_textstyle_indep_changed)
 
@@ -1667,6 +1678,9 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
     def on_autolayout_changed(self):
         pcfg.let_autolayout_flag = self.let_autolayout_checker.isChecked()
 
+    def on_autolayout_measured_fit_changed(self) -> None:
+        pcfg.let_autolayout_measured_fit = self.let_autolayout_measured_fit_checker.isChecked()
+
     def on_quick_insert_characters_changed(self, text: str) -> None:
         pcfg.quick_insert_characters = text
 
@@ -1901,6 +1915,7 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
         self.let_family_combox.setCurrentIndex(pcfg.let_family_flag)
         self.let_writing_mode_combox.setCurrentIndex(pcfg.let_writing_mode_flag)
         self.let_autolayout_checker.setChecked(pcfg.let_autolayout_flag)
+        self.let_autolayout_measured_fit_checker.setChecked(pcfg.let_autolayout_measured_fit)
         self.quick_insert_characters_edit.setText(pcfg.quick_insert_characters)
         self.let_letter_case_buttons[pcfg.let_letter_case].setChecked(True)
         self.compact_vertical_punctuation_checker.setChecked(

@@ -1559,6 +1559,8 @@ class RunPipelineDialogTests(unittest.TestCase):
         project = SimpleNamespace(
             num_pages=1,
             get_blklist_byidx=lambda _: blocks,
+            idx2pagename=lambda idx: f'{idx}.png',
+            get_page_progress=lambda *_args: True,
             set_current_img_byidx=lambda _: None,
             save=lambda: None,
         )
@@ -1657,6 +1659,8 @@ class RunPipelineDialogTests(unittest.TestCase):
         project = SimpleNamespace(
             num_pages=1,
             get_blklist_byidx=lambda _: blocks,
+            idx2pagename=lambda idx: f'{idx}.png',
+            get_page_progress=lambda *_args: True,
             set_current_img_byidx=lambda _: None,
             save=lambda: None,
         )
@@ -1908,6 +1912,8 @@ class RunPipelineDialogTests(unittest.TestCase):
         project = SimpleNamespace(
             num_pages=1,
             get_blklist_byidx=lambda _: blocks,
+            idx2pagename=lambda idx: f'{idx}.png',
+            get_page_progress=lambda *_args: True,
             set_current_img_byidx=lambda _: None,
             save=lambda: None,
         )
@@ -2001,6 +2007,8 @@ class RunPipelineDialogTests(unittest.TestCase):
         project = SimpleNamespace(
             num_pages=1,
             get_blklist_byidx=lambda _: blocks,
+            idx2pagename=lambda idx: f'{idx}.png',
+            get_page_progress=lambda *_args: True,
             set_current_img_byidx=lambda _: None,
             save=lambda: None,
         )

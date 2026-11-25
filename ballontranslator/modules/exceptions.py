@@ -1,3 +1,6 @@
+from typing import Optional
+
+
 class LLMUserActionRequiredError(Exception):
     """Mark an LLM failure that automatic retries cannot resolve.
 
@@ -162,6 +165,67 @@ class LLMMemoryCompactionError(LLMUserActionRequiredError):
         super().__init__(
             f'LLM memory compaction failed for profile "{self.profile_name}" '
             f'after {self.attempts} {attempt_label}: {reason}'
+        )
+
+
+class LLMQuotaExhaustedError(LLMUserActionRequiredError):
+    """Raised when provider quota is exhausted or retry delay is impractical.
+
+    >>> err = LLMQuotaExhaustedError('gemini', 'Gemini', model='gemini-3.1-flash-lite')
+    >>> isinstance(err, LLMUserActionRequiredError)
+    True
+    >>> 'Gemini' in str(err) and 'gemini-3.1-flash-lite' in str(err)
+    True
+    """
+
+    def __init__(
+        self,
+        profile_id: str,
+        profile_name: str = '',
+        model: str = '',
+        reason: str = '',
+    ) -> None:
+        self.profile_id = profile_id
+        self.profile_name = profile_name or profile_id
+        self.model = model
+        self.reason = reason
+        model_part = f' (model "{model}")' if model else ''
+        reason_part = f': {reason}' if reason else ''
+        super().__init__(
+            f'LLM quota exhausted for profile "{self.profile_name}"{model_part}{reason_part}. '
+            'Please try again later, switch to another model, or upgrade to a paid plan.'
+        )
+
+
+class LLMRequestRejectedError(LLMUserActionRequiredError):
+    """Raised when a provider rejects a request with a non-retryable status (403/404).
+
+    >>> err = LLMRequestRejectedError('openai', 'OpenAI', model='bad-model', status_code=404)
+    >>> isinstance(err, LLMUserActionRequiredError)
+    True
+    >>> err.status_code
+    404
+    """
+
+    def __init__(
+        self,
+        profile_id: str,
+        profile_name: str = '',
+        model: str = '',
+        status_code: Optional[int] = None,
+        reason: str = '',
+    ) -> None:
+        self.profile_id = profile_id
+        self.profile_name = profile_name or profile_id
+        self.model = model
+        self.status_code = status_code
+        self.reason = reason
+        model_part = f' (model "{model}")' if model else ''
+        status_part = f' (HTTP {status_code})' if status_code is not None else ''
+        reason_part = f': {reason}' if reason else ''
+        super().__init__(
+            f'LLM request rejected{status_part} for profile "{self.profile_name}"{model_part}{reason_part}. '
+            'Please check the model name, endpoint URL, and API permissions.'
         )
 
 

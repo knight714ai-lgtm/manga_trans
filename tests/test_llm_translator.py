@@ -9,10 +9,13 @@ import numpy as np
 
 from ballontranslator.modules.exceptions import (
     LLMModelRequiredError,
+    LLMQuotaExhaustedError,
+    LLMRequestRejectedError,
     LLMUserActionRequiredError,
 )
 from ballontranslator.modules.context.errors import ContextLengthError
 from ballontranslator.modules.context.token_usage import format_token_usage
+from ballontranslator.modules.context.translation_context import PageSummary, RequestContext
 from ballontranslator.modules.llm_chat import LLMChatRequestError
 from ballontranslator.modules.translators.llm_translation_contract import (
     TranslationPromptSpec,
@@ -416,6 +419,109 @@ class LLMTranslatorTest(unittest.TestCase):
             'total=3',
         )
         self.assertEqual(format_token_usage(None), '')
+
+    def test_translate_respects_429_delay_and_stops_on_quota_or_403_404(self):
+        profile = default_profile('OpenAI')
+        profile.model = 'gemini-3.1-flash-lite'
+        self.translator.set_param_value('retry attempts', 3)
+        self.translator.set_param_value('retry timeout', 7.0)
+
+        gemini_body = [{
+            'error': {
+                'code': 429,
+                'status': 'RESOURCE_EXHAUSTED',
+                'message': 'Please retry in 43.16s.',
+                'details': [{
+                    '@type': 'type.googleapis.com/google.rpc.RetryInfo',
+                    'retryDelay': '43s',
+                }],
+            },
+        }]
+        rate_limit_err = LLMChatRequestError(SimpleNamespace(
+            status_code=429,
+            body=gemini_body,
+            response=SimpleNamespace(status_code=429, headers={}, json=lambda: gemini_body, text=''),
+        ))
+        waits = []
+        with mock.patch.object(
+            self.translator,
+            '_request_translation',
+            side_effect=[rate_limit_err, '{"1":"譯文"}'],
+        ) as request, mock.patch.object(
+            self.translator, '_wait', side_effect=waits.append,
+        ):
+            result = self.translator._translate(
+                ['source'],
+                profile=profile,
+                prompt_spec=self._prompt_spec(profile),
+            )
+        self.assertEqual(result, ['譯文'])
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(waits, [44.0])
+
+        # Daily quota / >300s stops immediately without waiting.
+        daily_err = LLMChatRequestError(SimpleNamespace(
+            status_code=429,
+            body=[{'error': {'details': [{'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier'}]}}],
+            response=SimpleNamespace(status_code=429, headers={}, json=lambda: {}, text='daily limit'),
+        ))
+        with mock.patch.object(
+            self.translator, '_request_translation', side_effect=daily_err,
+        ) as request, mock.patch.object(self.translator, '_wait') as wait_mock:
+            with self.assertRaises(LLMQuotaExhaustedError):
+                self.translator._translate(
+                    ['source'],
+                    profile=profile,
+                    prompt_spec=self._prompt_spec(profile),
+                )
+        self.assertEqual(request.call_count, 1)
+        wait_mock.assert_not_called()
+
+        # 403 / 404 do not retry.
+        for status in (403, 404):
+            rejected = LLMChatRequestError(FakeStatusError('denied', status_code=status))
+            with mock.patch.object(
+                self.translator, '_request_translation', side_effect=rejected,
+            ) as request, mock.patch.object(self.translator, '_wait') as wait_mock:
+                with self.assertRaises(LLMRequestRejectedError):
+                    self.translator._translate(
+                        ['source'],
+                        profile=profile,
+                        prompt_spec=self._prompt_spec(profile),
+                    )
+            self.assertEqual(request.call_count, 1)
+            wait_mock.assert_not_called()
+
+    def test_400_context_length_still_triggers_context_reduction(self):
+        profile = default_profile('LM Studio')
+        self.translator.set_param_value('retry attempts', 3)
+        ctx_err = FakeStatusError('maximum context length exceeded', status_code=400)
+        context = RequestContext(
+            history=(),
+            request_page_key='002.png',
+            page_summaries=(
+                PageSummary(page_key='001.png', text='prior summary'),
+                PageSummary(page_key='002.png', text='current summary'),
+            ),
+        )
+        completion = SimpleNamespace(
+            content='{"1":"ok"}', usage=None, finish_reason='stop',
+            prompt_cache_diagnostics=None,
+        )
+        with mock.patch.object(
+            self.translator,
+            'request_chat_completion',
+            side_effect=[LLMChatRequestError(ctx_err), completion],
+        ) as request, mock.patch.object(self.translator, '_wait') as wait_mock:
+            result = self.translator._translate(
+                ['source'],
+                profile=profile,
+                prompt_spec=self._prompt_spec(profile),
+                request_context=context,
+            )
+        self.assertEqual(result, ['ok'])
+        self.assertEqual(request.call_count, 2)
+        wait_mock.assert_not_called()
 
 
 if __name__ == '__main__':

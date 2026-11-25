@@ -1,3 +1,4 @@
+import importlib.util
 import sys
 import unittest
 from unittest.mock import MagicMock
@@ -8,6 +9,13 @@ from ballontranslator.utils.py_package_manager import (
     PyPackageManager,
 )
 from ballontranslator.utils.textblock import TextBlock
+
+
+def _has_msl_loadlib() -> bool:
+    try:
+        return importlib.util.find_spec('msl.loadlib') is not None
+    except ModuleNotFoundError:
+        return False
 
 
 @unittest.skipUnless(sys.platform == 'win32', 'ezTrans is only registered on Windows')
@@ -22,6 +30,7 @@ class EzTransTranslatorTest(unittest.TestCase):
         mgr = PyPackageManager(package_import_names=PACKAGE_IMPORT_NAMES)
         self.assertEqual(mgr.import_names_for_requirement('msl-loadlib'), ['msl.loadlib'])
 
+    @unittest.skipUnless(_has_msl_loadlib(), 'Optional msl-loadlib package is not installed')
     def test_fullwidth_to_halfwidth_supports_str_and_list(self):
         from ballontranslator.modules.translators.trans_eztrans import fullwidth_to_halfwidth
 
@@ -34,6 +43,7 @@ class EzTransTranslatorTest(unittest.TestCase):
             ['こんにちは!', 'テストです。 123'],
         )
 
+    @unittest.skipUnless(_has_msl_loadlib(), 'Optional msl-loadlib package is not installed')
     def test_eztrans_2x2_matrix_and_passthrough_with_list_inputs(self):
         from ballontranslator.modules.translators.trans_eztrans import ezTransTranslator
 

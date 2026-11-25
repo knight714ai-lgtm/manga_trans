@@ -46,6 +46,7 @@ from .text_engine.editing.manager import (
     SceneTextManager,
     SceneTextReplacementReason,
     TextPanel,
+    uses_measured_layout,
 )
 from .mainwindowbars import TitleBar, LeftBar, BottomBar
 from .menu_style import install_app_style_filters
@@ -2125,7 +2126,7 @@ class MainWindow(mainwindow_cls):
                     if not blkitem.blk.translation.strip() or not blkitem.blk.get_text().strip():
                         continue
                     # Shrinking the measured frame would change the fitted flow.
-                    if self.st_manager.auto_textlayout_flag and (blkitem.blk.det_model == 'koharu' or blkitem.blk.bubble_layout):
+                    if self.st_manager.auto_textlayout_flag and uses_measured_layout(blkitem):
                         continue
                     blkitem.squeezeBoundingRect()
         finally:
@@ -2640,7 +2641,6 @@ class MainWindow(mainwindow_cls):
             LOGGER.error(traceback.format_exc())
 
     def on_create_infodialog(self, info_dict: dict):
-        QMessageBox.StandardButton.NoButton
         dialog = MessageBox(**info_dict)
         dialog.show()   # exec_ will block main thread
 

@@ -1082,6 +1082,14 @@ class LLMTranslator(LLMChatRequester, BaseTranslator):
             except (LLMUserActionRequiredError, LLMRequestStopped):
                 raise
             except Exception as error:
+                self._handle_retry_error(
+                    error,
+                    attempt,
+                    attempts,
+                    profile=profile,
+                    model=model,
+                    failure_label='LLM memory compaction',
+                )
                 if attempt >= attempts:
                     raise LLMMemoryCompactionError(
                         profile.id,
@@ -1089,12 +1097,6 @@ class LLMTranslator(LLMChatRequester, BaseTranslator):
                         attempts,
                         str(error),
                     ) from error
-                self.logger.warning(
-                    'LLM memory compaction failed due to %s. Attempt: %s',
-                    error,
-                    attempt,
-                )
-                self._wait(self.get_param_value('retry timeout'))
         memory_message = [{
             'role': 'system',
             'content': memory_message_content(memory_text),
@@ -1381,12 +1383,19 @@ class LLMTranslator(LLMChatRequester, BaseTranslator):
                 if isinstance(e, InvalidNumTranslations):
                     self.logger.error(f"Failed to parse matching translation count for prompt:\n{prompt}\n{e}")
                 retry_attempt += 1
-                if retry_attempt >= self.get_param_value('retry attempts'):
+                max_attempts = max(1, int(self.get_param_value('retry attempts')))
+                self._handle_retry_error(
+                    e,
+                    retry_attempt,
+                    max_attempts,
+                    profile=profile,
+                    model=str(profile.model or ''),
+                    failure_label='LLM translation',
+                )
+                if retry_attempt >= max_attempts:
                     self.logger.error(f"LLM translation failed: {e}")
                     self.logger.debug(traceback.format_exc())
                     raise
-                self.logger.warning(f"LLM translation failed due to {e}. Attempt: {retry_attempt}")
-                self._wait(self.get_param_value('retry timeout'))
 
         if (
             commit_history_window

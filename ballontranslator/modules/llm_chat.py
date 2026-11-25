@@ -7,15 +7,23 @@ import re
 import threading
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Tuple, TYPE_CHECKING
+from typing import Any, Deque, Dict, Optional, Tuple, TYPE_CHECKING
 
-from .context.errors import provider_error_message
+from .context.errors import (
+    is_daily_quota_exhausted,
+    provider_error_message,
+    provider_retry_delay,
+    provider_status_code,
+)
 from .context.token_usage import format_completion_token_usage
 from .exceptions import (
     LLMApiKeyRequiredError,
     LLMAuthenticationError,
     LLMOutputLimitError,
+    LLMQuotaExhaustedError,
+    LLMRequestRejectedError,
     LLMRequestStopped,
     LLMUserActionRequiredError,
 )
@@ -206,8 +214,7 @@ class LLMChatRequester:
             Tuple[str, Optional[str], str]
         ] = None
         self.last_request_time = 0.0
-        self.request_count_minute = 0
-        self.minute_start_time = time.time()
+        self._request_timestamps: Deque[float] = deque()
         self.stop_event: Optional[threading.Event] = None
         self._codex_sessions: Dict[Tuple[str, str, int], CodexChatSession] = {}
         self._openai_session: Optional[OpenAIResponsesSession] = None
@@ -299,6 +306,7 @@ class LLMChatRequester:
             api_key=api_key,
             base_url=base_url,
             http_client=self._http_client(proxy),
+            max_retries=0,
         )
         self.client_cache_key = cache_key
         if previous_client is not None:
@@ -306,30 +314,113 @@ class LLMChatRequester:
         return self.client
 
     def _respect_delay(self) -> None:
-        current_time = time.time()
         rpm = self.get_param_value('max requests per minute')
         delay = self.get_param_value('delay')
         if rpm > 0:
-            if current_time - self.minute_start_time >= 60:
-                self.request_count_minute = 0
-                self.minute_start_time = current_time
-            if self.request_count_minute >= rpm:
-                wait_time = 60.1 - (current_time - self.minute_start_time)
+            current_time = time.time()
+            while self._request_timestamps and current_time - self._request_timestamps[0] >= 60.0:
+                self._request_timestamps.popleft()
+            if len(self._request_timestamps) >= rpm:
+                wait_time = 60.0 - (current_time - self._request_timestamps[0])
                 if wait_time > 0:
                     self.logger.warning(
                         f'Global RPM limit ({rpm}) reached. Waiting '
                         f'{wait_time:.2f} seconds.'
                     )
                     self._wait(wait_time)
-                self.request_count_minute = 0
-                self.minute_start_time = time.time()
+                current_time = time.time()
+                while self._request_timestamps and current_time - self._request_timestamps[0] >= 60.0:
+                    self._request_timestamps.popleft()
 
+        current_time = time.time()
         time_since_last_request = current_time - self.last_request_time
         if time_since_last_request < delay:
             self._wait(delay - time_since_last_request)
 
-        self.last_request_time = time.time()
-        self.request_count_minute += 1
+        now = time.time()
+        self.last_request_time = now
+        while self._request_timestamps and now - self._request_timestamps[0] >= 60.0:
+            self._request_timestamps.popleft()
+        self._request_timestamps.append(now)
+
+    def _handle_retry_error(
+        self,
+        error: Exception,
+        retry_attempt: int,
+        max_attempts: int,
+        *,
+        profile: Optional[LLMProfile] = None,
+        model: str = '',
+        failure_label: str = 'LLM request',
+    ) -> Optional[float]:
+        """Classify terminal provider errors and wait via ``self._wait`` before retrying."""
+        provider_error = (
+            error.provider_error
+            if isinstance(error, LLMChatRequestError)
+            else error
+        )
+        status_code = provider_status_code(provider_error)
+        profile_id = profile.id if profile is not None else ''
+        profile_name = (profile.name or profile.id) if profile is not None else ''
+        selected_model = model or (profile.model if profile is not None else '')
+
+        if status_code in (403, 404):
+            raise LLMRequestRejectedError(
+                profile_id,
+                profile_name,
+                model=selected_model,
+                status_code=status_code,
+                reason=provider_error_message(provider_error),
+            ) from error
+
+        if status_code == 429:
+            if is_daily_quota_exhausted(provider_error):
+                raise LLMQuotaExhaustedError(
+                    profile_id,
+                    profile_name,
+                    model=selected_model,
+                    reason=provider_error_message(provider_error),
+                ) from error
+            requested_delay = provider_retry_delay(provider_error)
+            if requested_delay is not None and requested_delay > 300.0:
+                raise LLMQuotaExhaustedError(
+                    profile_id,
+                    profile_name,
+                    model=selected_model,
+                    reason=f'provider requested {requested_delay:.1f}s wait',
+                ) from error
+            if retry_attempt >= max_attempts:
+                return None
+            retry_timeout = float(self.get_param_value('retry timeout') or 0)
+            if requested_delay is not None:
+                wait_seconds = max(retry_timeout, requested_delay + 1.0)
+                self.logger.warning(
+                    f'{failure_label}: Provider rate limit (429); '
+                    f'waiting {wait_seconds:.1f} s as requested '
+                    f'(attempt {retry_attempt}/{max_attempts}).'
+                )
+            else:
+                base_wait = max(retry_timeout, 1.0)
+                wait_seconds = min(
+                    max(60.0, retry_timeout),
+                    base_wait * (2 ** max(0, retry_attempt - 1)),
+                )
+                self.logger.warning(
+                    f'{failure_label}: Provider rate limit (429); '
+                    f'backing off {wait_seconds:.1f} s '
+                    f'(attempt {retry_attempt}/{max_attempts}).'
+                )
+            self._wait(wait_seconds)
+            return wait_seconds
+
+        if retry_attempt >= max_attempts:
+            return None
+        retry_timeout = float(self.get_param_value('retry timeout') or 0)
+        self.logger.warning(
+            f'{failure_label} failed due to {error}. Attempt: {retry_attempt}'
+        )
+        self._wait(retry_timeout)
+        return retry_timeout
 
     def _codex_websocket_enabled(self) -> bool:
         return os.environ.get('BALLOONTRANS_CODEX_WEBSOCKET') != '0'

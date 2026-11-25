@@ -1,5 +1,7 @@
 import numpy as np
+import os
 import os.path as osp
+import threading
 import traceback
 from typing import Optional
 
@@ -45,9 +47,30 @@ class ImgSaveThread(ThreadBase):
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
+        self._queue_lock = threading.Lock()
         self.im_save_list = []
         # Track image stems so saving in another format can recover a failure.
         self.failed_paths: set[str] = set()
+
+    def _finish_save_run(self) -> bool:
+        with self._queue_lock:
+            if self.im_save_list:
+                return False
+            self.job = None
+            return True
+
+    def run(self) -> None:
+        while True:
+            with self._queue_lock:
+                job = self.job
+            if job is None:
+                return
+            try:
+                job()
+            except Exception as e:
+                create_error_dialog(e, self._thread_error_msg, self._thread_exception_type)
+            if self._finish_save_run():
+                return
 
     def wait_for_saves(self, parent: Optional[QWidget]) -> bool:
         """Drain queued writes without freezing Qt; cancellation leaves them running.
@@ -56,7 +79,7 @@ class ImgSaveThread(ThreadBase):
         >>> writer.wait_for_saves(None)
         True
         """
-        if not self.isRunning() and not self.im_save_list:
+        if not self.isRunning():
             return True
         progress = None
         if not shared.HEADLESS:
@@ -64,14 +87,7 @@ class ImgSaveThread(ThreadBase):
             progress.task_progress_bar.progressbar.setRange(0, 0)
             self.finished.connect(progress.accept)
         try:
-            while self.isRunning() or self.im_save_list:
-                if not self.isRunning():
-                    self.wait()
-                    if not self.im_save_list:
-                        break
-                    # Enqueues during thread exit can miss saveImg's job check.
-                    self.job = self._save_img
-                    self.start()
+            while self.isRunning():
                 if progress is None:
                     self.wait()
                 elif progress.exec_() != QDialog.DialogCode.Accepted:
@@ -82,38 +98,49 @@ class ImgSaveThread(ThreadBase):
                 self.finished.disconnect(progress.accept)
                 progress.deleteLater()
 
-    def saveImg(self, save_path: str, img: QImage, pagename_in_proj: str = '', save_params: dict = None, keep_alpha=False):
-        self.im_save_list.append((save_path, img, pagename_in_proj, save_params, keep_alpha))
-        if self.job is None:
-            self.job = self._save_img
+    def saveImg(
+        self,
+        save_path: str,
+        img: QImage,
+        pagename_in_proj: str = '',
+        save_params: dict = None,
+        keep_alpha: bool = False,
+    ) -> None:
+        need_start = False
+        with self._queue_lock:
+            self.im_save_list.append((save_path, img, pagename_in_proj, save_params, keep_alpha))
+            if self.job is None:
+                self.job = self._save_img
+                need_start = True
+        if need_start:
+            if self.isRunning():
+                self.wait()
             self.start()
 
     def _save_img(self) -> None:
         while True:
-            if len(self.im_save_list) == 0:
-                break
-            save_path, img, pagename_in_proj, save_params, keep_alpha = self.im_save_list[0]
-            if save_params is None:
-                save_params = {}
-            if isinstance(img, QImage) or isinstance(img, QPixmap):
-                img = pixmap2ndarray(img, keep_alpha=keep_alpha)
-            imwrite(save_path, img, **save_params)
-            self.failed_paths.discard(osp.splitext(save_path)[0])
-            self.img_writed.emit(pagename_in_proj)
-            self.im_save_list.pop(0)
-
-    def on_exec_failed(self) -> None:
-        if len(self.im_save_list) > 0:
-            self.failed_paths.add(osp.splitext(self.im_save_list[0][0])[0])
-            self.im_save_list.pop(0)
-            if len(self.im_save_list) == 0:
-                self.job = None
+            with self._queue_lock:
+                if not self.im_save_list:
+                    return
+                save_path, img, pagename_in_proj, save_params, keep_alpha = self.im_save_list[0]
+            try:
+                if save_params is None:
+                    save_params = {}
+                if isinstance(img, (QImage, QPixmap)):
+                    img = pixmap2ndarray(img, keep_alpha=keep_alpha)
+                imwrite(save_path, img, **save_params)
+            except Exception as e:
+                with self._queue_lock:
+                    self.failed_paths.add(osp.splitext(save_path)[0])
+                    if self.im_save_list:
+                        self.im_save_list.pop(0)
+                create_error_dialog(e, self._thread_error_msg, self._thread_exception_type)
             else:
-                try:
-                    self.job()
-                except Exception as e:
-                    self.on_exec_failed()
-                    create_error_dialog(e, self._thread_error_msg, self._thread_exception_type)
+                with self._queue_lock:
+                    self.failed_paths.discard(osp.splitext(save_path)[0])
+                    if self.im_save_list:
+                        self.im_save_list.pop(0)
+                self.img_writed.emit(pagename_in_proj)
 
 
 
@@ -132,6 +159,10 @@ class ImgTransProjFileIOThread(ThreadBase):
         self.num_pages = 0
         self.fin_page.connect(self.on_fin_page)
         self.progress_bar = ProgressMessageBox('task')
+        self.finished.connect(self._hide_progress_bar)
+
+    def _hide_progress_bar(self) -> None:
+        self.progress_bar.hide()
 
     def on_fin_page(self):
         self.fin_counter += 1
@@ -139,9 +170,6 @@ class ImgTransProjFileIOThread(ThreadBase):
         self.progress_bar.updateTaskProgress(progress)
         if self.fin_counter == self.num_pages:
             self.progress_bar.hide()
-
-    def on_exec_failed(self):
-        self.progress_bar.hide()
 
 
 class ExportDocThread(ImgTransProjFileIOThread):
@@ -176,7 +204,6 @@ class ExportDocThread(ImgTransProjFileIOThread):
         if self.num_pages > 0:
             self.proj.dump_doc(fin_page_signal=self.fin_page)
         self.proj = None
-        self.progress_bar.hide()
         self.fin_io.emit()
 
 
@@ -209,7 +236,6 @@ class ImportDocThread(ImgTransProjFileIOThread):
         self.num_pages = self.proj.num_pages
         self.proj.load_doc(self.doc_path, fin_page_signal=self.fin_page)
         self.proj = None
-        self.progress_bar.hide()
         self.fin_io.emit()
 
     
@@ -342,12 +368,28 @@ class MergeThread(ThreadBase):
                 print(f"  {img_name}: {reason}")
             print(f"{'='*60}\n")
         
-        # 一次性写入JSON文件
+        # 一次性原子写入JSON文件
         if modified and not self.stop_requested:
+            tmp_save_tgt = self.json_path + '.tmp'
             try:
-                with open(self.json_path, 'w', encoding='utf-8') as f:
+                with open(tmp_save_tgt, 'w', encoding='utf-8') as f:
                     json.dump(data, f, indent=2, ensure_ascii=False)
+                os.replace(tmp_save_tgt, self.json_path)
             except Exception as e:
+                if osp.exists(tmp_save_tgt):
+                    try:
+                        os.remove(tmp_save_tgt)
+                    except OSError as remove_err:
+                        LOGGER.warning(
+                            f'Failed to remove temporary merge file {tmp_save_tgt}: {remove_err}'
+                        )
                 LOGGER.error(f'写入JSON文件失败: {e}')
-        
+                create_error_dialog(
+                    e,
+                    self.tr('Failed to write merged project file. The original project file was not modified.'),
+                    self._thread_exception_type,
+                )
+                self.merge_finished.emit(0, total)
+                return
+
         self.merge_finished.emit(success_count, fail_count)

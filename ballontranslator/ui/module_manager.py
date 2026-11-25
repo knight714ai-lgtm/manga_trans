@@ -518,6 +518,11 @@ class TranslateThread(ModuleThread):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__('translator', TRANSLATORS, *args, **kwargs)
         self.translator: BaseTranslator = self.module
+        self.failed_pages: List[str] = []
+
+    def _record_failed_page(self, page_key: Optional[str]) -> None:
+        if page_key and page_key not in self.failed_pages:
+            self.failed_pages.append(page_key)
 
     def _set_translator(self, translator: str):
         
@@ -659,6 +664,7 @@ class TranslateThread(ModuleThread):
             _mark_translation_finished(project, page_key, self.translator)
         except LLMUserActionRequiredError as e:
             success = False
+            self._record_failed_page(page_key)
             _show_llm_user_action_required_dialog(
                 e,
                 self.tr('Translation Failed.'),
@@ -673,6 +679,8 @@ class TranslateThread(ModuleThread):
             LOGGER.info('Translation stopped by user.')
         except Exception as e:
             success = False
+            if self.pipeline_stop_event is None or not self.pipeline_stop_event.is_set():
+                self._record_failed_page(page_key)
             _create_page_error_dialog(
                 e,
                 self.tr('Translation Failed.'),
@@ -686,6 +694,7 @@ class TranslateThread(ModuleThread):
         self.pipeline_pagekey_queue.append(page_key)
 
     def runTranslatePipeline(self, imgtrans_proj: ProjImgTrans, stop_event: threading.Event):
+        self.failed_pages.clear()
         self.initImgtransPipeline(imgtrans_proj, stop_event)
         self.job = self._run_translate_pipeline
         self.start()
@@ -709,6 +718,8 @@ class TranslateThread(ModuleThread):
             try:
                 self._translate_page(self.imgtrans_proj, page_key)
             except Exception as e:
+                if not stop_event.is_set():
+                    self._record_failed_page(page_key)
                 # TODO: allowing retry/skip/terminate
                 msg = '{}\n{}: {}'.format(
                     self.tr('Translation Failed.'),
@@ -773,7 +784,12 @@ class ImgtransThread(QThread):
         self.stop_event = threading.Event()
         self._pipeline_stop_emitted = False
         self.pages_to_process = None
+        self.failed_translation_pages: List[str] = []
         register_global_callback('user_request_stop', self.isStopRequested)
+
+    def _record_failed_translation_page(self, page_key: Optional[str]) -> None:
+        if page_key and page_key not in self.failed_translation_pages:
+            self.failed_translation_pages.append(page_key)
 
     def on_module_thread_stopped(self):
         self._emit_pipeline_stopped_if_ready(imgtrans_running=self.isRunning())
@@ -872,6 +888,8 @@ class ImgtransThread(QThread):
     ) -> bool:
         translator = self.translate_thread.module or self.translate_thread.translator
         if translator is None:
+            if full_page:
+                self._record_failed_translation_page(page_key)
             _create_page_error_dialog(
                 RuntimeError('Translator is not loaded.'),
                 self.tr('Translation Failed.'),
@@ -891,6 +909,8 @@ class ImgtransThread(QThread):
             )
             return True
         except LLMUserActionRequiredError as e:
+            if full_page:
+                self._record_failed_translation_page(page_key)
             _show_llm_user_action_required_dialog(
                 e,
                 self.tr('Translation Failed.'),
@@ -902,6 +922,8 @@ class ImgtransThread(QThread):
         except LLMRequestStopped:
             LOGGER.info('Translation stopped by user.')
         except Exception as e:
+            if full_page and not self.isStopRequested():
+                self._record_failed_translation_page(page_key)
             _create_page_error_dialog(
                 e,
                 self.tr('Translation Failed.'),
@@ -1057,6 +1079,9 @@ class ImgtransThread(QThread):
         self.ocr_counter = 0
         self.translate_counter = 0
         self.inpaint_counter = 0
+        self.failed_translation_pages.clear()
+        if isinstance(self.translate_thread, TranslateThread):
+            self.translate_thread.failed_pages.clear()
         
         # 如果指定了pages_to_process，只处理这些页面
         all_pages = list(self.imgtrans_proj.pages.keys())
@@ -1286,9 +1311,6 @@ class ImgtransThread(QThread):
                 self.inpaint_counter += 1
                 self.imgtrans_proj.update_page_progress(imgname, RunStatus.FIN_INPAINT)
                 self.update_inpaint_progress.emit(self.inpaint_counter)
-            else:
-                if len(blk_removed) > 0:
-                    self.imgtrans_proj.load_mask_by_imgname
         
         if cfg_module.enable_translate and low_vram_trans and not self.isStopRequested():
             unload_modules(self, ['textdetector', 'inpainter', 'ocr'])
@@ -1423,6 +1445,8 @@ class ModuleManager(QObject):
         self.package_install_thread: PackageInstallThread = None
         self.config_panel: ConfigPanel = None
         self.parent_widget = None
+        self.imgtrans_thread: Optional[ImgtransThread] = None
+        self._failed_pages_reported = False
 
     def setupThread(
         self,
@@ -2126,6 +2150,7 @@ class ModuleManager(QObject):
         self,
         pages_to_process=None,
     ):
+        self._failed_pages_reported = False
         if self.prepare_msgbox is not None and self.prepare_msgbox.isVisible():
             self.prepare_msgbox.done(0)
         self.progress_msgbox.detect_bar.setVisible(cfg_module.enable_detect)
@@ -2256,16 +2281,65 @@ class ModuleManager(QObject):
             return True
         return False
 
+    def failed_translation_pages(self) -> List[str]:
+        """Return deduplicated failed page names recorded across translation workers."""
+        if not isinstance(self.imgtrans_thread, ImgtransThread):
+            return []
+        collected: List[str] = []
+        seen = set()
+        sources = [self.imgtrans_thread.failed_translation_pages]
+        if isinstance(self.imgtrans_thread.translate_thread, TranslateThread):
+            sources.append(self.imgtrans_thread.translate_thread.failed_pages)
+        for pages in sources:
+            for page_key in pages:
+                if page_key and page_key not in seen:
+                    seen.add(page_key)
+                    collected.append(page_key)
+        return collected
+
+    def _format_failed_translation_message(self, failed_pages: List[str]) -> str:
+        """Build a localized summary message for pages that failed translation."""
+        max_listed = 20
+        listed = failed_pages[:max_listed]
+        remaining = len(failed_pages) - len(listed)
+        pages_text = ', '.join(listed)
+        if remaining > 0:
+            pages_text = self.tr('{pages}, and {count} more').format(
+                pages=pages_text,
+                count=remaining,
+            )
+        return self.tr(
+            'Translation failed on {count} page(s): {pages}\n\n'
+            'You can use "Continue" in the Run dialog to re-translate unfinished pages.'
+        ).format(count=len(failed_pages), pages=pages_text)
+
+    def _report_failed_translation_pages(self) -> None:
+        if self._failed_pages_reported:
+            return
+        self._failed_pages_reported = True
+        failed_pages = self.failed_translation_pages()
+        if not failed_pages:
+            return
+        LOGGER.warning(
+            'Translation failed on %d page(s): %s',
+            len(failed_pages),
+            ', '.join(failed_pages),
+        )
+        if not shared.HEADLESS:
+            create_info_dialog(self._format_failed_translation_message(failed_pages))
+
     def finishImgtransPipeline(self) -> None:
         # Stopped runs finish through the worker shutdown path, not progress.
         if not self.imgtrans_thread.isStopRequested() and self.proj_finished():
             self.progress_msgbox.hide()
+            self._report_failed_translation_pages()
             self.imgtrans_pipeline_finished.emit()
     
     def on_imgtrans_thread_stopped(self):
         """线程完成时确保关闭进度对话框"""
         # 线程完成了，直接关闭窗口
         self.progress_msgbox.hide()
+        self._report_failed_translation_pages()
         self.imgtrans_pipeline_finished.emit()
 
     def _select_module(self, module_key: str, module_name: str, valid_modules: List[str]):

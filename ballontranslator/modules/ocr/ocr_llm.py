@@ -316,9 +316,10 @@ class LLMOCR(LLMChatRequester, OCRBase):
             if self.stop_event is not None and self.stop_event.is_set():
                 raise LLMRequestStopped()
             try:
+                api_args = self._api_args(profile, messages, response_schema)
                 completion = self.request_chat_completion(
                     profile,
-                    self._api_args(profile, messages, response_schema),
+                    api_args,
                     **request_kwargs,
                 )
                 if completion.usage is not None:
@@ -333,12 +334,17 @@ class LLMOCR(LLMChatRequester, OCRBase):
                 raise
             except Exception as e:
                 retry_attempt += 1
-                if retry_attempt >= self.get_param_value('retry attempts'):
-                    raise RuntimeError(f'{failure_label} failed: {e}') from e
-                self.logger.warning(
-                    f'{failure_label} failed due to {e}. Attempt: {retry_attempt}'
+                max_attempts = max(1, int(self.get_param_value('retry attempts')))
+                self._handle_retry_error(
+                    e,
+                    retry_attempt,
+                    max_attempts,
+                    profile=profile,
+                    model=str(profile.vision_model or profile.model or ''),
+                    failure_label=failure_label,
                 )
-                self._wait(self.get_param_value('retry timeout'))
+                if retry_attempt >= max_attempts:
+                    raise RuntimeError(f'{failure_label} failed: {e}') from e
 
     def ocr_img(
         self,
