@@ -855,7 +855,11 @@ class TransPairWidget(Widget):
 
     def mousePressEvent(self, e: QMouseEvent) -> None:
         if not self.checked:
-            self.update_checkstate_by_mousevent(e)
+            if e.button() == Qt.MouseButton.RightButton:
+                # The list menu opens on release and acts on the selection.
+                self.check_state_changed.emit(self, False, False)
+            else:
+                self.update_checkstate_by_mousevent(e)
         return super().mousePressEvent(e)
 
     def updateIndex(self, idx: int):

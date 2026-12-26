@@ -1,11 +1,14 @@
 import os
 import unittest
 from types import MethodType, SimpleNamespace
+from unittest.mock import patch
 
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from qtpy.QtWidgets import QApplication
+from qtpy.QtCore import Qt
+from qtpy.QtTest import QTest
+from qtpy.QtWidgets import QApplication, QMenu
 
 from ballontranslator.ui.canvas import Canvas
 from ballontranslator.ui.text_engine.editing.manager import SceneTextManager
@@ -169,6 +172,53 @@ class PairWidgetInteractionTest(unittest.TestCase):
 
         self.assertIsNone(self.canvas._primary_selected_text_item)
         self.assertIsNone(self.canvas.primary_selected_text_item([]))
+
+    def _right_click_item(self, idx: int) -> None:
+        item = self.items[idx]
+        pos = self.canvas.gv.mapFromScene(item.mapToScene(item.boundingRect().center()))
+        with patch.object(QMenu, "exec", return_value=None) as menu:
+            QTest.mouseClick(
+                self.canvas.gv.viewport(), Qt.MouseButton.RightButton, pos=pos
+            )
+        menu.assert_called_once()
+
+    def test_context_menu_targets_the_block_under_the_cursor(self) -> None:
+        self.canvas.imgtrans_proj = SimpleNamespace(img_valid=True)
+        self.canvas.setSceneRect(0, 0, 800, 600)
+        self.canvas.gv.resize(800, 600)
+        self.canvas.gv.show()
+        self.app.processEvents()
+        for creating in (False, True):
+            with self.subTest(creating=creating):
+                self.canvas.clearSelection()
+                self.canvas.textblock_mode = creating
+                self._right_click_item(1)
+                self.assertEqual(self.canvas.selected_text_items(), [self.items[1]])
+                self.assertIs(self.canvas.txtblkShapeControl.blk_item, self.items[1])
+                self._right_click_item(2)
+                self.assertEqual(self.canvas.selected_text_items(), [self.items[2]])
+
+                # A menu on a selected block still acts on the whole selection.
+                self.items[1].setSelected(True)
+                self._right_click_item(1)
+                self.assertEqual(
+                    self.canvas.selected_text_items(), [self.items[1], self.items[2]]
+                )
+
+    def test_context_menu_in_list_targets_the_pair_under_the_cursor(self) -> None:
+        self.edit_list.show()
+        self.app.processEvents()
+        right = Qt.MouseButton.RightButton
+        for idx in (1, 2):
+            QTest.mousePress(self.pairs[idx], right)
+            self.assertEqual(self.canvas.selected_text_items(), [self.items[idx]])
+        self.edit_list.on_widget_checkstate_changed(
+            self.pairs[3], shift_pressed=True, ctrl_pressed=False
+        )
+        QTest.mousePress(self.pairs[2], right)
+        self.assertEqual(
+            self.canvas.selected_text_items(), [self.items[2], self.items[3]]
+        )
 
 
 if __name__ == "__main__":

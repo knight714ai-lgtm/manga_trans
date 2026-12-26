@@ -224,6 +224,7 @@ class Canvas(QGraphicsScene):
     squeeze_blk = Signal()
 
     run_blktrans = Signal(int)
+    translate_missing = Signal()
 
     begin_scale_tool = Signal(QPointF)
     scale_tool = Signal(QPointF)
@@ -1550,6 +1551,7 @@ class Canvas(QGraphicsScene):
             if finished_stroke is not None:
                 self.finish_erasing.emit(finished_stroke)
             if self.textEditMode() and not textblk_created:
+                self._select_item_for_context_menu(event.scenePos())
                 self.context_menu_requested.emit(event.screenPos(), False)
         if btn == Qt.MouseButton.LeftButton:
             if finished_stroke is not None:
@@ -1557,6 +1559,22 @@ class Canvas(QGraphicsScene):
             elif self.scale_tool_mode:
                 self.end_scale_tool.emit()
         return super().mouseReleaseEvent(event)
+
+    def _select_item_for_context_menu(self, scene_pos: QPointF) -> None:
+        """Point the menu at the block under the cursor.
+
+        Qt selects on left clicks only. An already selected block keeps the whole
+        selection, and live editing owns its own menu.
+        """
+        if self.editing_textblkitem is not None:
+            return
+        items = [item for item in self.items(scene_pos) if isinstance(item, TextBlkItem)]
+        if not items or any(item.isSelected() for item in items):
+            return
+        self.clearSelection()
+        self.set_primary_selected_text_item(items[0])
+        items[0].setSelected(True)
+        self.txtblkShapeControl.setBlkItem(items[0])
 
     def mouseDoubleClickEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         if self._rubber_band_target == 'grid':
@@ -1779,6 +1797,7 @@ class Canvas(QGraphicsScene):
             menu.addSeparator()
             translate_act = menu.addAction(self.tr("translate"))
             translate_act.setShortcut(QKeySequence("Ctrl+Shift+T"))
+            translate_missing_act = menu.addAction(self.tr("Translate missing text on this page"))
             ocr_act = menu.addAction(self.tr("OCR"))
             ocr_act.setShortcut(QKeySequence("Ctrl+Shift+O"))
             ocr_translate_act = menu.addAction(self.tr("OCR and translate"))
@@ -1810,6 +1829,8 @@ class Canvas(QGraphicsScene):
                 self.squeeze_blk.emit()
             elif rst == translate_act:
                 self.run_blktrans.emit(-1)
+            elif rst == translate_missing_act:
+                self.translate_missing.emit()
             elif rst == ocr_act:
                 self.run_blktrans.emit(0)
             elif rst == ocr_translate_act:

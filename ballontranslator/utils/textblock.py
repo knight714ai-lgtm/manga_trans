@@ -19,6 +19,7 @@ from .fontformat import (
     warn_ignored_legacy_effects,
 )
 from .logger import logger as LOGGER
+from .text_processing import is_untranslated
 from .textblock_mask import canny_flood
 from .textlines_merge import sort_pnts, Quadrilateral, merge_bboxes_text_region
 from .text_effects import (
@@ -658,6 +659,18 @@ class TextBlock:
             text += t
 
         return text.strip()
+
+    def lacks_translation(self, target_language: str = '') -> bool:
+        """Whether source text is blank in translation or, given a target, still in its script.
+
+        >>> TextBlock(text=['心']).lacks_translation()
+        True
+        >>> TextBlock(text=['']).lacks_translation()
+        False
+        """
+        return is_untranslated(
+            self.get_text(), str(self.translation or ''), target_language,
+        )
 
     def set_font_colors(self, fg_colors = None, bg_colors = None):
         if fg_colors is not None:

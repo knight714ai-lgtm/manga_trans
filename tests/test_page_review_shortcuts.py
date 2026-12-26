@@ -169,6 +169,72 @@ class PageActionTests(unittest.TestCase):
         self.assertEqual(owner.on_run_blktrans.call_count, 1)
         self.assertEqual(owner.canvas.layout_textblks.emit.call_count, 1)
 
+    def test_translating_blocks_without_source_keeps_their_translation(self) -> None:
+        sources = ['原文', ' \n']
+        items = [
+            SimpleNamespace(idx=idx, blk=TextBlock(text=['stale'], translation=f'old {idx}'))
+            for idx in range(2)
+        ]
+        owner = SimpleNamespace(
+            imgtrans_proj=SimpleNamespace(img_array=object(), current_img='1.png'),
+            global_search_widget=Mock(),
+            st_manager=SimpleNamespace(pairwidget_list=[
+                SimpleNamespace(e_source=Mock(toPlainText=Mock(return_value=text)))
+                for text in sources
+            ]),
+            module_manager=Mock(),
+            tr=lambda text: text,
+        )
+        run = owner.module_manager.runBlktransPipeline
+        with patch.object(mainwindow, 'create_info_dialog') as notice:
+            self.assertFalse(MainWindow.translateBlkitemList(owner, items[1:], -1))
+            run.assert_not_called()
+            notice.assert_called_once()
+
+            self.assertTrue(MainWindow.translateBlkitemList(owner, items, -1))
+            run.assert_called_once_with([items[0].blk], -1, [0], page_key='1.png')
+            self.assertEqual(notice.call_count, 2)
+
+            # OCR modes read the missing text, so they keep every block.
+            run.reset_mock()
+            self.assertTrue(MainWindow.translateBlkitemList(owner, items, 1))
+            run.assert_called_once_with(
+                [item.blk for item in items], 1, [0, 1], page_key='1.png',
+            )
+            self.assertEqual(notice.call_count, 2)
+        self.assertEqual(items[1].blk.translation, 'old 1')
+
+    def test_missing_text_action_translates_blank_and_echoed_blocks(self) -> None:
+        def pair(source: str, translation: str) -> SimpleNamespace:
+            return SimpleNamespace(
+                e_source=Mock(toPlainText=Mock(return_value=source)),
+                e_trans=Mock(toPlainText=Mock(return_value=translation)),
+            )
+
+        items = [object() for _ in range(5)]
+        owner = SimpleNamespace(
+            imgtrans_proj=SimpleNamespace(img_array=object()),
+            st_manager=SimpleNamespace(
+                textblk_item_list=items,
+                pairwidget_list=[
+                    pair('行くよ', '走囉'), pair('行くよ', ' '), pair('', ''),
+                    pair('行くよ', '行くよ'), pair('大丈夫', '大丈夫'),
+                ],
+            ),
+            translateBlkitemList=Mock(),
+            tr=lambda text: text,
+        )
+        with patch.object(mainwindow, 'create_info_dialog') as notice, \
+                patch.object(pcfg.module, 'translate_target', '繁體中文'):
+            MainWindow.on_translate_missing(owner)
+            owner.translateBlkitemList.assert_called_once_with([items[1], items[3]], -1)
+            notice.assert_not_called()
+            for index in (1, 3):
+                owner.st_manager.pairwidget_list[index] = pair('行くよ', '走囉')
+            MainWindow.on_translate_missing(owner)
+            owner.translateBlkitemList.assert_called_once()
+            notice.assert_called_once()
+
 
 if __name__ == '__main__':
     unittest.main()

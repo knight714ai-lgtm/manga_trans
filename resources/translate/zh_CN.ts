@@ -322,6 +322,11 @@ Delete：删除选中的锚点。Escape：取消当前拖动。</translation>
         <source>inpaint</source>
         <translation>抹字</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/canvas.py" line="1802"/>
+        <source>Translate missing text on this page</source>
+        <translation>补翻本页漏翻的文字</translation>
+    </message>
 </context>
 <context>
     <name>CodexAccountController</name>
@@ -3476,6 +3481,25 @@ Existing text on this page may be replaced, and this cannot be undone.</source>
         <source>The result folder in Settings cannot be used. Results are saved in the &quot;result&quot; folder of the project instead.</source>
         <translation>无法使用设置中的成品图保存位置，已改为保存到项目的 result 文件夹。</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="2185"/>
+        <source>Text boxes without source text were not translated: {count}
+Their translations are unchanged. Use &quot;OCR and translate&quot; to read the text first.</source>
+        <translation>有 {count} 个文本框没有原文，未翻译。
+原有译文保持不变。请先用“OCR并翻译”读取文字。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="2436"/>
+        <source>No missing translations: no text box on this page is blank or still in the source language.</source>
+        <translation>本页没有漏翻：没有空白或仍是原文的译文。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="2458"/>
+        <source>Text boxes still blank or in the source language: {count}
+Try again, or type the translation yourself.</source>
+        <translation>仍有 {count} 个文本框是空白或仍是原文。
+请再试一次，或自行输入译文。</translation>
+    </message>
 </context>
 <context>
     <name>MergeThread</name>
@@ -3627,6 +3651,13 @@ Existing text on this page may be replaced, and this cannot be undone.</source>
         <location filename="../../ballontranslator/ui/module_manager.py" line="2906"/>
         <source>Failed to apply the module setting.</source>
         <translation>应用模块设置失败。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2597"/>
+        <source>Some text is still untranslated on {count} page(s): {pages}
+Open the page, right-click it in text editing mode, and choose &quot;Translate missing text on this page&quot;.</source>
+        <translation>有 {count} 页仍有文字没翻到：{pages}
+请打开该页，在文字编辑模式按右键，选择“补翻本页漏翻的文字”。</translation>
     </message>
 </context>
 <context>

@@ -65,6 +65,12 @@ IDs and string translations. Prompts, schemas, history examples, and parsing mus
 agree. Accepted translations cover every ID exactly once without coercion;
 compatibility shapes belong in `parse_translation_response()`.
 
+A non-empty source answered with blank text or text still in the source script
+(`is_untranslated()`) is accepted, then only those sources are requested again as a bounded follow-up in the same page conversation. The refill is best effort:
+apart from Stop, a failure keeps the translations that arrived. History stores the
+completed set without the original provider replay. Pages with text still missing stay
+finished and are listed when the run ends.
+
 An optional `page_summary` is generated before translations, but parsing accepts
 either field order. A malformed summary does not discard valid translations.
 Full-page Vision/Summary requests for textless pages require only a usable summary.
@@ -86,7 +92,7 @@ preserving block IDs. Ordinary retries reuse frozen inputs.
 
 `page` mode sends no prior-page examples. `+history` adds chronological,
 glossary-free pairs with page-local IDs. Eligible pages precede the current page,
-are marked translated, and have translations for every source block. Explicit
+are marked translated, and have no source block left untranslated. Explicit
 target-language metadata must match; older projects without it remain compatible.
 Project filenames are not sent.
 

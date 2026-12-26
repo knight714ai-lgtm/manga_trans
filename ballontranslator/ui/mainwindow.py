@@ -12,7 +12,7 @@ from qtpy.QtCore import Qt, QPoint, QSize, QEvent, Signal, QTimer
 from qtpy.QtGui import QContextMenuEvent, QTextCursor, QGuiApplication, QIcon, QCloseEvent, QKeySequence, QPainter, QClipboard, QColor
 
 from ballontranslator.utils.logger import logger as LOGGER
-from ballontranslator.utils.text_processing import is_cjk
+from ballontranslator.utils.text_processing import is_cjk, is_untranslated
 from ballontranslator.utils.textblock import TextBlock, TextAlignment
 from ballontranslator.utils.text_effects import (
     SolidPaint,
@@ -22,7 +22,7 @@ from ballontranslator.utils.text_effects import (
     with_primary_stroke,
 )
 from ballontranslator.utils import shared
-from ballontranslator.utils.io_utils import IMG_EXT
+from ballontranslator.utils.io_utils import IMG_EXT, text_is_empty
 from ballontranslator.utils.message import create_error_dialog, create_info_dialog
 from ballontranslator.modules import GET_VALID_TEXTDETECTORS, GET_VALID_INPAINTERS, GET_VALID_TRANSLATORS, GET_VALID_OCR
 from .misc import parse_stylesheet, set_html_family, QKEY
@@ -341,6 +341,7 @@ class MainWindow(mainwindow_cls):
         self.canvas.proj_savestate_changed.connect(self.on_savestate_changed)
         self.canvas.textstack_changed.connect(self.on_textstack_changed)
         self.canvas.run_blktrans.connect(self.on_run_blktrans)
+        self.canvas.translate_missing.connect(self.on_translate_missing)
         self.canvas.drop_open_folder.connect(self.dropOpenDir)
         self.canvas.copy_src_signal.connect(self.on_copy_src)
         self.canvas.paste_src_signal.connect(self.on_paste_src)
@@ -2173,8 +2174,20 @@ class MainWindow(mainwindow_cls):
             blk.text = self.st_manager.pairwidget_list[
                 blkitem.idx
             ].e_source.toPlainText()
+            if mode == -1 and text_is_empty(blk.text):
+                # Translating nothing would only erase the existing translation.
+                continue
             blk_ids.append(blkitem.idx)
             blk_list.append(blk)
+
+        skipped = len(blkitem_list) - len(blk_list)
+        if skipped:
+            create_info_dialog(self.tr(
+                'Text boxes without source text were not translated: {count}\n'
+                'Their translations are unchanged. Use "OCR and translate" to read the text first.'
+            ).format(count=skipped))
+        if not blk_list:
+            return False
 
         page_key = self.imgtrans_proj.current_img
         self.module_manager.runBlktransPipeline(
@@ -2404,6 +2417,28 @@ class MainWindow(mainwindow_cls):
         blkitem_list = self.canvas.selected_text_items()
         self.translateBlkitemList(blkitem_list, mode)
 
+    def on_translate_missing(self) -> None:
+        """Translate the current page's blocks that are blank or still in the source language."""
+        if self.imgtrans_proj.img_array is None:
+            return
+        blkitem_list = [
+            blkitem
+            for blkitem, pair in zip(
+                self.st_manager.textblk_item_list, self.st_manager.pairwidget_list,
+            )
+            if is_untranslated(
+                pair.e_source.toPlainText(),
+                pair.e_trans.toPlainText(),
+                pcfg.module.translate_target,
+            )
+        ]
+        if not blkitem_list:
+            create_info_dialog(self.tr(
+                'No missing translations: no text box on this page is blank or still in the source language.'
+            ))
+            return
+        self.translateBlkitemList(blkitem_list, -1)
+
     def on_blktrans_finished(self, mode: int, blk_ids: List[int]):
 
         if len(blk_ids) < 1:
@@ -2415,6 +2450,16 @@ class MainWindow(mainwindow_cls):
         for blk in blkitem_list:
             pairw_list.append(self.st_manager.pairwidget_list[blk.idx])
         self.canvas.push_undo_command(RunBlkTransCommand(self.canvas, blkitem_list, pairw_list, mode))
+
+        if mode not in (-1, 1, 2) or pcfg.module.translator == 'Copy Source':
+            return
+        target = pcfg.module.translate_target
+        missing = sum(blkitem.blk.lacks_translation(target) for blkitem in blkitem_list)
+        if missing:
+            create_info_dialog(self.tr(
+                'Text boxes still blank or in the source language: {count}\n'
+                'Try again, or type the translation yourself.'
+            ).format(count=missing))
 
     def apply_auto_tate_chu_yoko_to_project(self) -> None:
         if (

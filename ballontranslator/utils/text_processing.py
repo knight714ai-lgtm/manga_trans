@@ -359,6 +359,57 @@ def is_cjk(lang: str) -> bool:
     return lang in LANGSET_CJK
 
 
+# Chinese text borrows the middle dot and long-vowel mark, so neither counts as kana.
+_KANA = '\u3041-\u3096\u30a1-\u30fa\uff66-\uff6f\uff71-\uff9d'
+_HANGUL = '\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3'
+_HAN = '\u3400-\u4dbf\u4e00-\u9fff'
+_KANA_HANGUL_PATTERN = re.compile(f'[{_KANA}{_HANGUL}]')
+_KANA_HAN_PATTERN = re.compile(f'[{_KANA}{_HAN}]')
+_EAST_ASIAN_PATTERN = re.compile(f'[{_KANA}{_HANGUL}{_HAN}]')
+# Scripts that a finished translation into the language does not use.
+_FOREIGN_SCRIPT_PATTERNS = {
+    '日本語': re.compile(f'[{_HANGUL}]'),
+    '简体中文': _KANA_HANGUL_PATTERN,
+    '繁體中文': _KANA_HANGUL_PATTERN,
+    '한국어': _KANA_HAN_PATTERN,
+}
+
+
+def is_untranslated(source: str, translation: str, target_language: str = '') -> bool:
+    """Whether source text has a blank translation or one left in the source script.
+
+    A stray foreign character, such as a decorative ``の``, is accepted. Text whose
+    script both languages share, such as kanji-only words, cannot be told apart.
+    Without a target language only blank translations count.
+
+    >>> is_untranslated('行くよ！', ' '), is_untranslated('', '')
+    (True, False)
+    >>> is_untranslated('今日は学校だ', '今日は學校だ', '繁體中文')
+    True
+    >>> is_untranslated('今日は学校だ', '今天要上學', '繁體中文')
+    False
+    >>> is_untranslated('大丈夫', '大丈夫', '繁體中文')
+    False
+    """
+    if not source.strip():
+        return False
+    if not translation.strip():
+        return True
+    if not target_language:
+        return False
+    pattern = _FOREIGN_SCRIPT_PATTERNS.get(target_language, _EAST_ASIAN_PATTERN)
+    source_chars = pattern.findall(source)
+    left_chars = pattern.findall(translation)
+    if not source_chars or not left_chars:
+        return False
+    # Finalization can convert kanji and punctuation of an echoed source, and a
+    # vision model can correct its OCR errors, so the strings need not be equal.
+    if left_chars == source_chars:
+        return True
+    letters = sum(char.isalpha() for char in translation)
+    return len(left_chars) >= 2 and len(left_chars) >= 0.3 * letters
+
+
 def is_latin_text(text: str) -> bool:
     """Whether text has letters and all of them are Latin.
 

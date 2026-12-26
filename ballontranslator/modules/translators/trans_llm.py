@@ -59,9 +59,12 @@ from ..llm_vision import EncodedChatImage, encode_chat_image
 from .base import BaseTranslator, register_translator
 from .llm_translation_contract import (
     InvalidNumTranslations,
+    ParsedTranslation,
     TranslationPromptSpec,
     assemble_translation_request,
     parse_translation_response,
+    render_assistant_response,
+    render_refill_prompt,
     render_history_page,
     render_user_prompt,
     translation_json_schema,
@@ -91,11 +94,13 @@ from ballontranslator.utils.proj_imgtrans import (
     LLM_VISUAL_SUMMARY_VERSION,
     ProjImgTrans,
 )
+from ballontranslator.utils.text_processing import is_untranslated
 from ballontranslator.utils.textblock import TextBlock
 
 
 MAX_PAGE_LONG_SIDE = 1536
 PAGE_IMAGE_JPEG_QUALITY = 85
+MISSING_REFILL_ATTEMPTS = 2
 
 
 def _uses_explicit_cache(profile: LLMProfile) -> bool:
@@ -1015,8 +1020,12 @@ class LLMTranslator(LLMChatRequester, BaseTranslator):
             if original_page is not None and original_page.sources == sources
             else tuple(str(getattr(blocks[index], 'translation', '') or '') for index in non_empty_ids)
         )
-        if any(not translation.strip() for translation in translations):
+        if any(
+            is_untranslated(source, translation, target_language)
+            for source, translation in zip(sources, translations)
+        ):
             # Page chunks are indivisible; never seed a partially translated page.
+            # Source text left in place would teach the model to do the same.
             return None
         summary = (
             saved_page_summary_text(project, page_key) if summary_enabled else ''
@@ -1239,6 +1248,78 @@ class LLMTranslator(LLMChatRequester, BaseTranslator):
             self._translation_codex_response = result
         return result.content
 
+    def _refill_missing_translations(
+        self,
+        queries: Tuple[str, ...],
+        parsed: ParsedTranslation,
+        messages: List[Dict],
+        *,
+        profile: LLMProfile,
+        prompt_spec: TranslationPromptSpec,
+        page_key: Optional[str],
+        provider_attempt: int,
+    ) -> Tuple[str, ...]:
+        """Request only the sources left blank or in the source language.
+
+        The follow-up continues the page conversation, so the missing lines keep
+        their context. It is best effort: except for a stop request, a failure
+        keeps the translations that already arrived.
+        """
+        translations = list(parsed.translations)
+        for attempt in range(1, MISSING_REFILL_ATTEMPTS + 1):
+            missing_ids = [
+                index
+                for index, (query, translation) in enumerate(zip(queries, translations))
+                if is_untranslated(query, translation, str(self.lang_target))
+            ]
+            if not missing_ids:
+                break
+            if self.stop_event is not None and self.stop_event.is_set():
+                raise LLMRequestStopped()
+            self.logger.warning(
+                'LLM left %d text(s) untranslated for %s; requesting them again.',
+                len(missing_ids),
+                page_key or '-',
+            )
+            follow_up = [
+                *messages,
+                {'role': 'assistant', 'content': render_assistant_response(
+                    tuple(translations),
+                    page_summary=parsed.page_summary,
+                    summary_enabled=prompt_spec.summary_enabled,
+                    array_response=prompt_spec.array_response,
+                )},
+                {'role': 'user', 'content': render_refill_prompt(
+                    tuple(queries[index] for index in missing_ids),
+                    prompt_spec.source_language,
+                    prompt_spec.target_language,
+                )},
+            ]
+            try:
+                refilled = parse_translation_response(
+                    self._request_translation(
+                        profile,
+                        follow_up,
+                        expected_translations=len(missing_ids),
+                        usage_page_key=page_key,
+                        usage_attempt=provider_attempt + attempt,
+                    ),
+                    len(missing_ids),
+                    array_response=prompt_spec.array_response,
+                )
+            except LLMRequestStopped:
+                raise
+            except (InvalidNumTranslations, ValueError, KeyError, TypeError) as error:
+                self.logger.warning('Unusable answer for missing translations: %s', error)
+                continue
+            except Exception as error:
+                self.logger.warning('Unable to request missing translations again: %s', error)
+                break
+            for index, translation in zip(missing_ids, refilled.translations):
+                if translation.strip():
+                    translations[index] = translation
+        return tuple(translations)
+
     def _translate(
         self,
         src_list: Sequence[str],
@@ -1431,6 +1512,22 @@ class LLMTranslator(LLMChatRequester, BaseTranslator):
                 'the saved summary was left unchanged.',
                 page_key,
             )
+
+        filled = self._refill_missing_translations(
+            queries,
+            parsed,
+            messages,
+            profile=profile,
+            prompt_spec=prompt_spec,
+            page_key=usage_page_key,
+            provider_attempt=provider_attempt,
+        )
+        if filled != parsed.translations:
+            parsed = replace(parsed, translations=filled)
+            translations = list(filled)
+            # Replaying the original answer would show the model its omissions again.
+            codex_response = None
+        self._translation_codex_response = None
 
         # Keep eviction/growth speculative until every response parsed successfully.
         if (

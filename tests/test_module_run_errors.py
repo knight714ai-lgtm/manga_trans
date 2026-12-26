@@ -484,6 +484,42 @@ class FailedTranslationReportingTest(unittest.TestCase):
         self.assertEqual(manager.failed_translation_pages(), ['page1.png', 'page3.png'])
         show_info.assert_called_once()
 
+    def test_run_reports_finished_pages_that_still_have_blank_translations(self) -> None:
+        project = self._project(('page1.png', 'page2.png', 'page3.png', 'page4.png'))
+        for index, page_key in enumerate(project.pages):
+            project.pages[page_key] = [
+                TextBlock(text=['src'], translation='done'),
+                TextBlock(text=[''], translation=''),
+                TextBlock(text=['src'], translation='' if index else 'done'),
+            ]
+            # page3 never finished translating and page4 is outside the run.
+            if page_key != 'page3.png':
+                project.update_page_progress(page_key, RunStatus.FIN_TRANSLATE)
+        manager = self._manager_with_workers(project, SimpleNamespace())
+        manager.imgtrans_thread.pages_to_process = ['page1.png', 'page2.png', 'page3.png']
+        config = ModuleConfig()
+
+        with patch.object(module_manager, 'cfg_module', config), \
+                patch.object(module_manager, 'create_info_dialog') as show_info, \
+                patch.object(shared, 'HEADLESS', False):
+            self.assertEqual(manager.missing_translation_pages(), ['page2.png'])
+            manager._report_failed_pages()
+            message = show_info.call_args.args[0]
+            self.assertIn('page2.png', message)
+            self.assertNotIn('Continue', message)
+
+            config.translate_target = '繁體中文'
+            echoed = project.pages['page1.png'][0]
+            echoed.text, echoed.translation = ['行くよ'], '行くよ'
+            self.assertEqual(
+                manager.missing_translation_pages(), ['page1.png', 'page2.png'],
+            )
+            # Copy Source keeps the source language on purpose.
+            config.translator = 'Copy Source'
+            self.assertEqual(manager.missing_translation_pages(), ['page2.png'])
+            config.set_stage_enabled(2, False)
+            self.assertEqual(manager.missing_translation_pages(), [])
+
     def test_failed_page_summary_truncates_beyond_twenty_pages(self) -> None:
         manager = module_manager.ModuleManager(ProjImgTrans())
         self.addCleanup(manager.deleteLater)

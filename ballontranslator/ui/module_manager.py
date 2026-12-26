@@ -1088,10 +1088,8 @@ class ImgtransThread(QThread):
             # is still waiting for a translation.
             if success and page_key is not None:
                 page = self.imgtrans_proj.pages.get(page_key)
-                if page is not None and all(
-                    not block.get_text().strip()
-                    or bool(str(getattr(block, 'translation', '') or '').strip())
-                    for block in page
+                if page is not None and not any(
+                    block.lacks_translation() for block in page
                 ):
                     _mark_translation_finished(
                         self.imgtrans_proj,
@@ -2532,6 +2530,22 @@ class ModuleManager(QObject):
             return []
         return self._collect_unique_pages(self.imgtrans_thread.failed_read_pages)
 
+    def missing_translation_pages(self) -> List[str]:
+        """Return finished pages of the last run that still hold untranslated text."""
+        thread = self.imgtrans_thread
+        if not isinstance(thread, ImgtransThread) or not cfg_module.enable_translate:
+            return []
+        project = self.imgtrans_proj
+        # Copy Source leaves the source language in place on purpose.
+        target = '' if cfg_module.translator == 'Copy Source' else cfg_module.translate_target
+        return [
+            page_key
+            for page_key in (thread.pages_to_process or project.pages)
+            if page_key in project.pages
+            and project.get_page_progress(page_key, RunStatus.FIN_TRANSLATE)
+            and any(block.lacks_translation(target) for block in project.pages[page_key])
+        ]
+
     def _format_page_list(self, failed_pages: List[str]) -> str:
         max_listed = 20
         listed = failed_pages[:max_listed]
@@ -2549,6 +2563,7 @@ class ModuleManager(QObject):
         failed_translation_pages: Optional[List[str]] = None,
         failed_inpaint_pages: Optional[List[str]] = None,
         failed_read_pages: Optional[List[str]] = None,
+        missing_translation_pages: Optional[List[str]] = None,
     ) -> str:
         """Build a localized summary message for pages that did not finish."""
         trans_pages = failed_translation_pages or []
@@ -2575,19 +2590,36 @@ class ModuleManager(QObject):
                     pages=self._format_page_list(inpaint_pages),
                 )
             )
-        if not sections:
-            return ''
-        hint = self.tr(
-            'You can use "Continue" in the Run dialog to re-run unfinished pages.'
-        )
-        return '\n'.join(sections) + '\n\n' + hint
+        paragraphs: List[str] = []
+        if sections:
+            paragraphs += ['\n'.join(sections), self.tr(
+                'You can use "Continue" in the Run dialog to re-run unfinished pages.'
+            )]
+        if missing_translation_pages:
+            # These pages are finished, so Continue would not visit them.
+            paragraphs.append(self.tr(
+                'Some text is still untranslated on {count} page(s): {pages}\n'
+                'Open the page, right-click it in text editing mode, and choose '
+                '"Translate missing text on this page".'
+            ).format(
+                count=len(missing_translation_pages),
+                pages=self._format_page_list(missing_translation_pages),
+            ))
+        return '\n\n'.join(paragraphs)
 
     def _report_failed_pages(self) -> None:
         failed_translation = self.failed_translation_pages()
         failed_inpaint = self.failed_inpaint_pages()
         failed_read = self.failed_read_pages()
-        if not (failed_translation or failed_inpaint or failed_read):
+        missing_translation = self.missing_translation_pages()
+        if not (failed_translation or failed_inpaint or failed_read or missing_translation):
             return
+        if missing_translation:
+            LOGGER.warning(
+                'Some text is still untranslated on %d page(s): %s',
+                len(missing_translation),
+                ', '.join(missing_translation),
+            )
         if failed_read:
             LOGGER.warning(
                 'Failed to read %d page(s): %s',
@@ -2612,6 +2644,7 @@ class ModuleManager(QObject):
                     failed_translation,
                     failed_inpaint,
                     failed_read,
+                    missing_translation,
                 )
             )
 

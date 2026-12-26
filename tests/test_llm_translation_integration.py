@@ -8,6 +8,10 @@ from unittest import mock
 import cv2
 import numpy as np
 
+from ballontranslator.modules.exceptions import LLMRequestStopped
+from ballontranslator.modules.translators.llm_translation_contract import (
+    translation_cache_messages,
+)
 from _llm_translation_test_support import (
     LLMTranslationTestMixin,
 )
@@ -217,6 +221,91 @@ class LLMTranslationIntegrationTest(
         self.assertIn('"source":"Hero"', prompt)
         self.assertNotIn('"source":"Mage"', prompt)
         self.assertNotIn('"translations"', prompt)
+
+    def test_blank_translations_are_requested_again_within_the_page(self) -> None:
+        self.translator.set_stop_event(threading.Event())
+        pcfg.module.llm_translate_context = LLMTranslateContext.HISTORY
+        project = self._project(2)
+        context = self._snapshot_request_context(project, '001.png', self.profile)
+        with mock.patch.object(self.translator, '_request_translation', side_effect=(
+            '{"1":"one","2":" ","3":null}', '{"1":"two","2":""}', '{"1":"three"}',
+        )) as request:
+            result = self._translate(
+                ['src-a', 'src-b', 'src-c'], request_context=context, page_key='001.png',
+            )
+
+        self.assertEqual(result, ['one', 'two', 'three'])
+        first, second, third = (call.args[1] for call in request.call_args_list)
+        self.assertEqual(second[:len(first)], first)
+        self.assertNotIn('src-a', second[-1]['content'])
+        self.assertIn('src-b', second[-1]['content'])
+        self.assertNotIn('src-b', third[-1]['content'])
+        self.assertIn('src-c', third[-1]['content'])
+        self.assertEqual(
+            [call.kwargs['expected_translations'] for call in request.call_args_list],
+            [3, 2, 1],
+        )
+        # Later pages must learn from the completed page, not from its blanks.
+        response = self.translator._history_window.last_response
+        self.assertEqual(response.snapshot.translations, ('one', 'two', 'three'))
+        self.assertIsNone(response.codex_response)
+
+    def test_text_left_in_the_source_language_is_requested_again(self) -> None:
+        page = json.dumps({'1': '早安', '2': '今日は學校だ', '3': '大丈夫'}, ensure_ascii=False)
+        sources = ['おはよう', '今日は学校だ', '大丈夫']
+        with mock.patch.object(self.translator, '_request_translation', side_effect=(
+            page, '{"1":"今天要上学"}',
+        )) as request:
+            self.assertEqual(self._translate(sources), ['早安', '今天要上学', '大丈夫'])
+        refill = request.call_args_list[1].args[1][-1]['content']
+        self.assertIn('学校', refill)
+        self.assertNotIn('おはよう', refill)
+
+        # A blank follow-up must not erase the text that is already there.
+        with mock.patch.object(self.translator, '_request_translation', side_effect=(
+            page, '{"1":""}', '{"1":""}',
+        )):
+            self.assertEqual(self._translate(sources)[1], '今日は學校だ')
+
+    def test_history_skips_pages_left_in_the_source_language(self) -> None:
+        pcfg.module.llm_translate_context = LLMTranslateContext.HISTORY
+        project = self._project(3)
+        project.pages['001.png'][0].text = ['行くよ']
+        project.pages['001.png'][0].translation = '行くよ'
+        for page_key in ('001.png', '002.png'):
+            self._complete(project, page_key)
+        context = self._snapshot_request_context(project, '003.png', self.profile)
+        self.assertEqual(
+            [page.snapshot.page_key for page in context.history], ['002.png'],
+        )
+
+    def test_unfilled_blanks_keep_the_translations_that_arrived(self) -> None:
+        page = '{"1":"one","2":""}'
+        cases = (
+            ('still blank', (page, '{"1":""}', '{"1":""}'), 3),
+            ('unusable answer', (page, 'not json', '{"9":"x"}'), 3),
+            ('request failure', (page, RuntimeError('offline')), 2),
+        )
+        for name, responses, calls in cases:
+            with self.subTest(name), mock.patch.object(
+                self.translator, '_request_translation', side_effect=responses,
+            ) as request:
+                self.assertEqual(self._translate(['src-a', 'src-b']), ['one', ''])
+                self.assertEqual(request.call_count, calls)
+
+        with mock.patch.object(
+            self.translator, '_request_translation', side_effect=(page, LLMRequestStopped()),
+        ), self.assertRaises(LLMRequestStopped):
+            self._translate(['src-a', 'src-b'])
+
+    def test_cache_markers_leave_image_messages_unchanged(self) -> None:
+        image_message = {'role': 'user', 'content': [{'type': 'text', 'text': 'page'}]}
+        messages = [
+            {'role': 'system', 'content': 'rules'}, image_message,
+            {'role': 'assistant', 'content': '{}'}, {'role': 'user', 'content': 'again'},
+        ]
+        self.assertEqual(translation_cache_messages(messages)[1], image_message)
+
 
 if __name__ == '__main__':
     unittest.main()
