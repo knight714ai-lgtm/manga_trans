@@ -7783,8 +7783,8 @@ Then restart Photoshop. Explorer will now open the source file and destination l
     </message>
     <message>
         <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="105"/>
-        <source>On the text canvas, 1-9 and 0 activate and apply the first 10 styles.</source>
-        <translation>在文字畫布上，按 1–9 和 0 可選取並套用前 10 個樣式。</translation>
+        <source>On the text canvas, 1-9 and 0 apply the first 10 styles to the selected text blocks.</source>
+        <translation>在文字畫布上，按 1–9 和 0 可將前 10 個樣式套用到選取的文字框。</translation>
     </message>
     <message>
         <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="118"/>

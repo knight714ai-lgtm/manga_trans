@@ -102,7 +102,7 @@ class TextStyleLabel(Widget):
 
         self.setToolTip(
             self.tr('Click to set as Global format. Double click to edit name. Drag to reorder.')
-            + '\n' + self.tr('On the text canvas, 1-9 and 0 activate and apply the first 10 styles.')
+            + '\n' + self.tr('On the text canvas, 1-9 and 0 apply the first 10 styles to the selected text blocks.')
         )
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -433,14 +433,14 @@ class TextStylePresetPanel(PanelArea):
         textstylelabel.stylelabel_activated.connect(self.on_stylelabel_activated)
         textstylelabel.apply_fontfmt.connect(self.apply_fontfmt)
 
-    def activate_and_apply_style(self, index: int) -> None:
-        if not 0 <= index < self.count():
-            return
-        label: TextStyleLabel = self.flayout.itemAt(index).widget()
-        if not label.active:
-            label.setActive(True)
-            label.stylelabel_activated.emit(True)
-        label.on_applybtn_clicked()
+    def apply_style(self, index: int) -> None:
+        """Apply a style to the selected text blocks only.
+
+        Activating the label would also replace the global format, which later
+        pipeline runs use for new text.
+        """
+        if 0 <= index < self.count():
+            self.flayout.itemAt(index).widget().on_applybtn_clicked()
 
     def _moveStyleLabelToIndex(self, source_index: int, target_index: int) -> None:
         if not 0 <= source_index < self.count():

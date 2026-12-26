@@ -425,7 +425,7 @@ class SceneTextManager(QObject):
         self.canvas.textstack_changed.connect(self.formatpanel.sync_bubble_controls)
         self.canvas.bubble_edit_started.connect(self.formatpanel.resolve_text_transform_edits_for_save)
         self.canvas.apply_text_style.connect(
-            self.formatpanel.textstyle_panel.activate_and_apply_style
+            self.formatpanel.textstyle_panel.apply_style
         )
         self.formatpanel.textstyle_panel.apply_fontfmt.connect(self.onFormatTextblks)
 
