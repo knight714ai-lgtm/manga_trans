@@ -1158,7 +1158,11 @@ class TextItemGeometryController:
                 maximum_scale=maximum_scale,
                 high_quality=export_render or not degraded,
             )
-            if cache_hit and self.item.isEditing():
+            if not self.item.isEditing():
+                # Cached pixels skip the layout pass that would clear the
+                # caret position left over from the last edit.
+                self.item.layout.deferred_cursor_position = -1
+            elif cache_hit:
                 self._probe_surface_cursor(
                     painter, option, widget, base_paint
                 )

@@ -503,9 +503,7 @@ class ImageEffectRendererTest(unittest.TestCase):
                         np.mean(restored[..., 2][restored_visible]),
                         np.mean(restored[..., 1][restored_visible]),
                     )
-                    self.assertLess(
-                        np.count_nonzero(restored != settled), 200
-                    )
+                    np.testing.assert_array_equal(restored, settled)
                     view.close()
                     scene.removeItem(item)
 

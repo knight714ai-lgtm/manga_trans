@@ -360,9 +360,31 @@ class TypedTextEffectRendererTest(unittest.TestCase):
                         self.assertEqual(document.availableUndoSteps(), undo_steps)
                         self.assertEqual(item.blk.bubble_shape, shape)
                         self.assertTrue(item.blk.bubble_layout)
-                np.testing.assert_array_equal(rendered[0], rendered[-1])
+                def changed(pixels: np.ndarray) -> int:
+                    # Qt may round the same outline 1/64 px differently after
+                    # other glyph paints, which only shifts edge coverage.
+                    delta = np.abs(pixels.astype(int) - rendered[0].astype(int))
+                    return int(np.count_nonzero(delta.max(axis=2) > 32))
+
+                self.assertLessEqual(changed(rendered[-1]), 20)
                 for pixels in rendered[1:-1]:
-                    self.assertFalse(np.array_equal(pixels, rendered[0]))
+                    self.assertGreater(changed(pixels), 200)
+
+    def test_vertical_bold_keeps_glyphs_beside_rotated_ones(self) -> None:
+        for shape in ('ellipse', 'rect'):
+            with self.subTest(shape=shape):
+                covered = []
+                for effects in (
+                    (), (SyntheticBoldEffect(x=.03, y=.03, shape=shape),),
+                ):
+                    item = self._item(TextEffectStack(effects=effects), vertical=True)
+                    item.setPlainText('一般（漢字）測試')
+                    covered.append(self._render(item)[..., 3] > 128)
+                plain, bold = covered
+                self.assertGreater(np.count_nonzero(plain), 0)
+                self.assertGreater(
+                    np.count_nonzero(plain & bold) / np.count_nonzero(plain), .99,
+                )
 
     def test_first_outlined_emoji_fit_uses_settled_native_width(self) -> None:
         # A fresh Qt font cache is required: earlier glyph paint masks this bug.
@@ -1473,7 +1495,10 @@ class TypedTextEffectRendererTest(unittest.TestCase):
             paint=gradient(180),
             position='center',
         ),)))
-        flipped_item.setPlainText('\N{FULL BLOCK}')
+        # Fill the row, so the stroke reaches both ends of the gradient, and
+        # keep the red default fill out of the measured channels.
+        flipped_item.setFontColor((0, 0, 0))
+        flipped_item.setPlainText('\N{FULL BLOCK}' * 40)
         flipped_item.layout.reLayoutEverything()
         flipped_item.repaint_background()
         flipped = self._render(flipped_item)

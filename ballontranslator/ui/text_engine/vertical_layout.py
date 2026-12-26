@@ -1158,12 +1158,16 @@ class VerticalTextDocumentLayout(SceneTextLayout):
                     'orientation_char', char
                 )
                 if len(graphemes) > 1 and self.needs_vertical_rotation(char):
-                    char_format = self.get_char_fontfmt(
-                        block.blockNumber(), content_start
+                    # The run advances by its shaped width plus one trailing
+                    # spacing, so its inner boundaries ignore that spacing.
+                    natural_run = abs(
+                        self._line_cursor_x(line, content_start + content_length)
+                        - self._line_cursor_x(line, content_start)
                     )
-                    if char_format is not None:
-                        natural_height = char_format.punc_rect(char)[0].width()
-                        cell_height = min(cell_height, natural_height)
+                    if natural_run > 0.0:
+                        cell_height = min(
+                            cell_height, natural_run / len(graphemes)
+                        )
                 for index, (start, end) in enumerate(graphemes):
                     bottom = (
                         content_bottom
@@ -1339,11 +1343,20 @@ class VerticalTextDocumentLayout(SceneTextLayout):
 
         Bubble flow keeps its frame even when upright columns overflow. Normal
         layout grows its frame, but rotated lines and Hangul can still overhang.
+        Other upright glyphs count only when they leave the frame, as accents
+        and fallback fonts taller than the column metrics do. Composition keeps
+        its frame while columns move, so that transient overflow stays out.
 
         >>> callable(VerticalTextDocumentLayout._refresh_base_ink_bounds)
         True
         """
         bounds = QRectF()
+        frame = QRectF(0.0, 0.0, self.max_width, self.max_height)
+        composing = False
+        block = self.document().firstBlock()
+        while block.isValid() and not composing:
+            composing = bool(block.layout().preeditAreaText())
+            block = block.next()
         block = self.document().firstBlock()
         while block.isValid():
             text_layout = block.layout()
@@ -1358,15 +1371,30 @@ class VerticalTextDocumentLayout(SceneTextLayout):
                         block_text, line.textStart(), line.textLength()
                     ).lstrip()
                 ):
-                    continue
-                candidate = glyph_geometry(
-                    line,
-                    line.textStart(),
-                    line.textLength(),
-                    offset,
-                    orientation,
-                    0.0,
-                ).bounds
+                    if composing:
+                        continue
+                    origin = line.position() + offset
+                    reach = line.height()
+                    if frame.contains(QRectF(
+                        origin.x() - reach,
+                        origin.y() - reach,
+                        line.naturalTextWidth() + 2 * reach,
+                        3 * reach,
+                    )):
+                        # Ink strays less than a line height from its cell.
+                        continue
+                    candidate = _line_ink_bounds(line).translated(origin)
+                    if frame.contains(candidate):
+                        continue
+                else:
+                    candidate = glyph_geometry(
+                        line,
+                        line.textStart(),
+                        line.textLength(),
+                        offset,
+                        orientation,
+                        0.0,
+                    ).bounds
                 if candidate.isEmpty():
                     continue
                 bounds = (

@@ -430,7 +430,12 @@ class BubbleEditingTests(unittest.TestCase):
                     for number in range(item.document().blockCount())
                     for layout in [item.document().findBlockByNumber(number).layout()]
                     for index in range(layout.lineCount()) for line in [layout.lineAt(index)]]
-        self.assertEqual(positions(self.item), positions(fresh))
+        current, expected = positions(self.item), positions(fresh)
+        self.assertEqual([line[1:] for line in current], [line[1:] for line in expected])
+        for (position, *_), (reference, *_) in zip(current, expected):
+            # Reused columns may differ by Qt's fixed-point rounding.
+            self.assertAlmostEqual(position.x(), reference.x(), delta=1 / 64 + .001)
+            self.assertAlmostEqual(position.y(), reference.y(), delta=1 / 64 + .001)
 
 
 if __name__ == '__main__':

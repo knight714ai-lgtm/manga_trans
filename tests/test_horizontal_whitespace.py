@@ -61,9 +61,12 @@ class HorizontalWhitespaceTest(unittest.TestCase):
         )
         following_line = spaced_lines.lineAt(1)
         self.assertEqual(following_line.textStart(), 12)
-        self.assertLess(
-            abs(following_line.y() - moved_space_caret.top()),
-            4.0,
+        # Native lines sit at a font-dependent offset inside their row. The
+        # first row starts at zero, so its line exposes that same offset.
+        self.assertAlmostEqual(
+            following_line.y() - moved_space_caret.top(),
+            spaced_lines.lineAt(0).y(),
+            delta=1 / 64 + 0.001,
         )
         self.assertGreater(
             following_line.x(),

@@ -804,7 +804,11 @@ class BubbleLayoutTests(unittest.TestCase):
                 first_x = item.layout.source_cursor_rect(0).x()
                 cursor = QTextCursor(item.document())
                 cursor.setPosition(text.index('Sakamoto') + 3)
-                cursor.insertText('s')
+                # The slack left by fitting depends on the font.
+                for _ in range(len(text)):
+                    cursor.insertText('s')
+                    if item.layout.flow_overflow:
+                        break
                 self.assertTrue(item.layout.flow_overflow)
                 self.assertEqual(item.layout.flow_line, columns)
                 self.assertEqual(item.layout.flow_line, len(item.layout.flow_slots))

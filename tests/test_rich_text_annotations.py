@@ -802,8 +802,9 @@ class RichTextAnnotationTest(unittest.TestCase):
                 end,
             )
 
+        # One cell fits and the two-letter cluster has to start a new column.
         wrapped = self._make_item(
-            True, bounds=(0, 0, 200, 45), text='Ast'
+            True, bounds=(0, 0, 200, cell_height * 1.5), text='Ast'
         )
         wrapped.setFontFamily('DejaVu Serif')
         wrapped.setLetterSpacing(1.0)

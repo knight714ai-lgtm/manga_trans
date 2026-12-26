@@ -1914,8 +1914,10 @@ class TextEffectRenderer:
     def _draw_cached_synthetic_bold(self, painter: QPainter) -> bool:
         """Draw a tight cached glyph surface without rasterizing its text box."""
         ink_bounds = self.geometry_controller.layout_ink_bounds()
-        if ink_bounds.isEmpty():
-            ink_bounds = self._native_text_line_bounds()
+        if ink_bounds.isEmpty() or not self._has_layout_distortion():
+            # The layout only tracks ink outside native line geometry, such as
+            # rotated glyphs. The remaining lines still belong to this surface.
+            ink_bounds = ink_bounds.united(self._native_text_line_bounds())
         if ink_bounds.isEmpty():
             return False
         outset = self._synthetic_bold_outset() + EFFECT_RASTER_GUARD

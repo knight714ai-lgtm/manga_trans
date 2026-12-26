@@ -11,6 +11,7 @@ from qtpy.QtCore import QPointF, QRectF, Qt
 from qtpy.QtGui import (
     QColor,
     QFont,
+    QFontInfo,
     QImage,
     QPainter,
     QTextCharFormat,
@@ -67,6 +68,20 @@ from ballontranslator.utils.fontformat import (
     TextTransformStack,
 )
 from ballontranslator.utils.textblock import TEXT_LAYOUT_VERSION, TextBlock
+
+
+def _native_cjk_family() -> str:
+    """Return a font whose own CJK metrics set the column width.
+
+    A substituted font can make columns wider than rotated descenders reach.
+    """
+    for family in (
+        'Noto Sans CJK SC', 'Noto Sans SC', 'Noto Sans TC', 'Noto Sans JP',
+        'Source Han Sans SC', 'Yu Mincho',
+    ):
+        if QFontInfo(QFont(family)).family() == family:
+            return family
+    raise unittest.SkipTest('no CJK font with compact columns is installed')
 
 
 class VerticalRomanAlignmentTest(unittest.TestCase):
@@ -135,6 +150,7 @@ class VerticalRomanAlignmentTest(unittest.TestCase):
         text: str = 'g一般ajpqy',
         bounds: tuple[float, float] = (260, 210),
         font_size: float = 64,
+        font_family: str = 'Noto Sans CJK SC',
     ) -> TextBlkItem:
         width, height = bounds
         block = TextBlock(
@@ -144,7 +160,7 @@ class VerticalRomanAlignmentTest(unittest.TestCase):
         block._bounding_rect = [0, 0, width, height]
         block.translation = text
         block.fontformat.vertical = vertical
-        block.fontformat.font_family = 'Noto Sans CJK SC'
+        block.fontformat.font_family = font_family
         block.fontformat.font_size = font_size
         block.fontformat.alignment = alignment
         block.fontformat.standard_vertical_roman_alignment = standard
@@ -220,19 +236,21 @@ class VerticalRomanAlignmentTest(unittest.TestCase):
                         self.assertTrue(item.contains(bounds.center()))
 
     def test_fresh_project_item_does_not_add_glyph_bearing_padding(self):
+        family = _native_cjk_family()
+
         def make_item(text: str) -> TextBlkItem:
             payload = {
                 'xyxy': [81, 111, 220, 362],
                 '_bounding_rect': [234, 93, 30, 269],
                 'translation': text,
                 'rich_text': (
-                    '<html><body style="font-family:\'Noto Sans\'; '
+                    f'<html><body style="font-family:\'{family}\'; '
                     'font-size:22.5pt; font-weight:700">'
                     '<p><span data-btrans-letter-spacing="1.23">'
                     f'{text}</span></p></body></html>'
                 ),
                 'fontformat': {
-                    'font_family': 'Noto Sans',
+                    'font_family': family,
                     'font_size': 30.0,
                     'font_weight': 700,
                     'bold': True,
@@ -331,10 +349,14 @@ class VerticalRomanAlignmentTest(unittest.TestCase):
                     self.assertEqual(
                         item.logical_unpadded_rect().width(), width
                     )
-                    self.assertTrue(item.layout.base_ink_bounds().isEmpty())
+                    # Only ink that really leaves the frame is tracked, which
+                    # taller substituted fonts may cause.
+                    ink = item.layout.base_ink_bounds()
+                    source = item.geometry_controller.source_rect()
+                    self.assertTrue(ink.isEmpty() or not source.contains(ink))
                     self.assertEqual(
                         item.geometry_controller.source_paint_rect(),
-                        item.geometry_controller.source_rect(),
+                        source.united(ink),
                     )
 
         item = self._make_overflow_item(vertical=False)
@@ -365,7 +387,9 @@ class VerticalRomanAlignmentTest(unittest.TestCase):
             self.assertEqual(measure.call_count, settled_calls)
 
     def test_rotated_ink_effect_and_transform_bounds_share_one_owner(self):
-        item = self._make_overflow_item(stroke_width=0.14)
+        item = self._make_overflow_item(
+            stroke_width=0.14, font_family=_native_cjk_family()
+        )
         neutral_ink = item.layout.base_ink_bounds()
         padding = item.padding()
         self.assertGreater(padding, 0.0)
@@ -517,6 +541,24 @@ class VerticalRomanAlignmentTest(unittest.TestCase):
                         self.assertEqual(
                             (item.toHtml(), document.availableUndoSteps()), before
                         )
+
+    def test_tall_upright_glyph_extends_the_paint_area_only(self) -> None:
+        plain = self._make_item('木木', True)
+        self.assertTrue(plain.layout.base_ink_bounds().isEmpty())
+        # Which glyph rises above its cell depends on the installed fonts.
+        for char in 'Å＇龘Ắ':
+            item = self._make_item(f'{char}木', True)
+            ink, _cell = self._ink_and_cell(item, 0)
+            if ink.top() < 0.0:
+                break
+        else:
+            self.skipTest('no installed font has a glyph taller than its cell')
+        self.assertTrue(self._orientation(item, 0).isIdentity())
+        self.assertTrue(item.geometry_controller.source_paint_rect().contains(ink))
+        self.assertTrue(item.boundingRect().contains(ink))
+        self.assertEqual(
+            item.logical_unpadded_rect(), plain.logical_unpadded_rect()
+        )
 
     def test_ascii_stop_placement_keeps_roman_centering(self) -> None:
         for compact in (False, True):
@@ -890,6 +932,7 @@ class VerticalRomanAlignmentTest(unittest.TestCase):
             text='一般abcg',
             bounds=(180, 520),
             font_size=96,
+            font_family=_native_cjk_family(),
         )
         scene = QGraphicsScene()
         scene.setItemIndexMethod(
@@ -1011,6 +1054,7 @@ class VerticalRomanAlignmentTest(unittest.TestCase):
             text='一般abc',
             bounds=(180, 520),
             font_size=96,
+            font_family=_native_cjk_family(),
         )
         scene = QGraphicsScene()
         scene.setItemIndexMethod(

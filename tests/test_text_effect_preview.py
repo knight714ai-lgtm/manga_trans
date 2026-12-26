@@ -821,8 +821,10 @@ class TextEffectPreviewTest(unittest.TestCase):
                 for preview_edge, committed_edge in zip(
                     preview_bounds, committed_bounds
                 ):
+                    # One half-resolution pixel covers two; Qt may also snap
+                    # the glyph baseline to that coarser grid.
                     self.assertLessEqual(
-                        abs(preview_edge - committed_edge), 2
+                        abs(preview_edge - committed_edge), 3
                     )
 
     def test_effect_preview_never_rebuilds_for_high_tier_scene_paints(self):
