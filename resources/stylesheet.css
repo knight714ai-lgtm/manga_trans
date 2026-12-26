@@ -291,6 +291,7 @@ QWidget#ConfigContentScrollContent QRadioButton#ConfigLetterCaseOption {
     font-size: 13px;
 }
 
+QRadioButton#MergeOutputTypeOption::indicator,
 QWidget#ConfigContentScrollContent QRadioButton#ConfigLetterCaseOption::indicator {
     width: 13px;
     height: 13px;
@@ -299,10 +300,12 @@ QWidget#ConfigContentScrollContent QRadioButton#ConfigLetterCaseOption::indicato
     background-color: transparent;
 }
 
+QRadioButton#MergeOutputTypeOption::indicator:hover,
 QWidget#ConfigContentScrollContent QRadioButton#ConfigLetterCaseOption::indicator:hover {
     border-color: rgb(30, 147, 229);
 }
 
+QRadioButton#MergeOutputTypeOption::indicator:checked,
 QWidget#ConfigContentScrollContent QRadioButton#ConfigLetterCaseOption::indicator:checked {
     background: qradialgradient(
         cx: 0.5, cy: 0.5,

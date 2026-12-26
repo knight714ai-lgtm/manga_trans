@@ -166,6 +166,9 @@ class MergeDialog(QDialog):
         self.output_type_group = QButtonGroup(self)
         self.radio_output_rectangle = QRadioButton(self.tr("合并水平矩形"))
         self.radio_output_rotation = QRadioButton(self.tr("合并旋转矩形"))
+        # The native indicator is unreadable on the themed background.
+        for button in (self.radio_output_rectangle, self.radio_output_rotation):
+            button.setObjectName('MergeOutputTypeOption')
         
         self.radio_output_rectangle.setChecked(True) # Default to rectangle
         
