@@ -11,9 +11,10 @@ import numpy as np
 import os.path as osp
 from typing import BinaryIO, Optional, Tuple, Union, List, Dict
 from PIL import Image
+from natsort import natsorted
 
 from .logger import logger as LOGGER
-from .io_utils import find_all_imgs, imread, imwrite, NumpyEncoder
+from .io_utils import atomic_copy_file, find_all_imgs, imread, imwrite, NumpyEncoder, replace_file
 from .textblock import (
     FontFormat,
     TextBlock,
@@ -641,6 +642,7 @@ class ProjImgTrans:
             self._pagename2idx = {}
             self._idx2pagename = {}
             self.not_found_pages = {}
+            self.new_pages = []
             page_dict = proj_dict['pages']
             not_found_pages = list(page_dict.keys())
             found_pages = find_all_imgs(img_dir=self.directory, abs_path=False, sort=True)
@@ -659,13 +661,16 @@ class ProjImgTrans:
             raise ProjectNotSupportedException(e)
         warn_ignored_legacy_effects(effect_notices, 'project')
         
-        if 'image_info' in proj_dict:
-            self._image_info = proj_dict['image_info']
-        else:
+        raw_image_info = proj_dict.get('image_info')
+        if raw_image_info is None or not isinstance(raw_image_info, dict):
+            if 'image_info' in proj_dict:
+                LOGGER.warning('Ignoring malformed project image_info; expected a mapping.')
             self._image_info = {}
+        else:
+            self._image_info = raw_image_info
 
         for p in self.pages:
-            if p not in self._image_info:
+            if p not in self._image_info or not isinstance(self._image_info[p], dict):
                 self._image_info[p] = {}
             img_info = self._image_info[p]
             summary_record = img_info.get('llm_visual_summary')
@@ -935,11 +940,19 @@ class ProjImgTrans:
 
     def load_from_json(self, json_path: str):
         old_dir = self.directory
+        old_proj_path = self.proj_path
         directory = osp.dirname(json_path)
         try:
             self.load(directory, json_path=json_path)
         except Exception as e:
-            self.load(old_dir)
+            if old_dir is not None:
+                restore_json = old_proj_path if old_proj_path and osp.exists(old_proj_path) else None
+                try:
+                    self.load(old_dir, json_path=restore_json)
+                except Exception as restore_err:
+                    LOGGER.warning(
+                        f'Failed to restore previous project {restore_json or old_dir}: {restore_err}'
+                    )
             raise ProjectLoadFailureException(e)
 
     def set_current_img(self, imgname: str):
@@ -949,7 +962,10 @@ class ProjImgTrans:
             self.current_img = imgname
             img_path = self.current_img_path()
             mask_path = self.get_mask_path(get_last_modified=True)
-            self.img_array = imread(img_path)
+            img = imread(img_path)
+            if img is None:
+                raise RuntimeError(f'Failed to read image: {img_path}')
+            self.img_array = img
             im_h, im_w = self.img_array.shape[:2]
             if osp.exists(mask_path):
                 self.mask_array = imread(mask_path, cv2.IMREAD_GRAYSCALE)
@@ -999,6 +1015,8 @@ class ProjImgTrans:
         self._pagename2idx = {}
         self._idx2pagename = {}
         self._image_info = {}
+        self.not_found_pages = {}
+        self.new_pages = []
         self._llm_compact_memory = None
         for ii, imgname in enumerate(imglist):
             self.pages[imgname] = []
@@ -1012,13 +1030,24 @@ class ProjImgTrans:
     def save(self, keep_exist_as_backup: bool = False) -> None:
         if not osp.exists(self.directory):
             raise ProjectDirNotExistException
-        tmp_save_tgt = self.proj_path + '.tmp'
         project_data = self.to_dict()
+        tmp_save_tgt: Optional[str] = None
         try:
-            with open(tmp_save_tgt, "w", encoding="utf-8") as f:
+            fd, tmp_save_tgt = tempfile.mkstemp(
+                dir=self.directory,
+                prefix=osp.basename(self.proj_path) + '.',
+                suffix='.tmp',
+            )
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(json.dumps(project_data, ensure_ascii=False, cls=TextBlkEncoder))
+                f.flush()
+                os.fsync(f.fileno())
+            if osp.exists(self.proj_path) and keep_exist_as_backup:
+                atomic_copy_file(self.proj_path, self.proj_path + '.backup')
+            replace_file(tmp_save_tgt, self.proj_path)
+            tmp_save_tgt = None
         except Exception as e:
-            if osp.exists(tmp_save_tgt):
+            if tmp_save_tgt and osp.exists(tmp_save_tgt):
                 try:
                     os.remove(tmp_save_tgt)
                 except OSError as remove_err:
@@ -1026,11 +1055,6 @@ class ProjImgTrans:
                         f'Failed to remove temporary project file {tmp_save_tgt}: {remove_err}'
                     )
             raise RuntimeError(f'Failed to save project file {self.proj_path}: {e}') from e
-        if osp.exists(self.proj_path) and keep_exist_as_backup:
-            os.replace(self.proj_path, self.proj_path + '.backup')
-            os.replace(tmp_save_tgt, self.proj_path)
-        else:
-            os.replace(tmp_save_tgt, self.proj_path)
         LOGGER.debug(f'project saved')
 
     def to_dict(self) -> Dict:
@@ -1053,6 +1077,8 @@ class ProjImgTrans:
             raise ImgnameNotInProjectException
         img_path = osp.join(self.directory, imgname)
         img = imread(img_path)
+        if img is None:
+            raise RuntimeError(f'Failed to read image: {img_path}')
         h, w = img.shape[:2]
         self._image_info[imgname].update({'width': w, 'height': h})
         return img
@@ -1113,11 +1139,13 @@ class ProjImgTrans:
         mp = self.get_inpainted_path(imgname, get_last_modified=True)
         if mp is not None and osp.exists(mp):
             inpainted = imread(mp)
+            if inpainted is None:
+                return None
             if imgname == self.current_img and self.img_array is not None:
                 h, w = self.img_array.shape[:2]
             else:
-                i = Image.open(osp.join(self.directory, imgname))
-                h, w = i.height, i.width
+                with Image.open(osp.join(self.directory, imgname)) as i:
+                    h, w = i.height, i.width
             ih, iw = inpainted.shape[:2]
             if ih != h or iw != w:
                 inpainted = Image.fromarray(inpainted).resize((w, h), resample=Image.Resampling.LANCZOS)
@@ -1133,8 +1161,10 @@ class ProjImgTrans:
                 ext = pcfg.imgsave_ext
         return osp.join(self.result_dir(), osp.splitext(imgname)[0]+ext)
         
-    def backup(self):
-        raise NotImplementedError
+    def backup(self) -> None:
+        """Copy the saved project next to itself before a destructive operation."""
+        if osp.exists(self.proj_path):
+            atomic_copy_file(self.proj_path, self.proj_path + '.backup')
 
     @property
     def is_empty(self):
@@ -1298,7 +1328,9 @@ class ProjImgTrans:
             self.pages = {}
         src_dict = self.pages if self.pages is not None else {}
         key_lst = list(dict.fromkeys(list(src_dict.keys()) + list(tgt_dict.keys())))
-        key_lst.sort()
+        # Keep the page-list order; plain sorting would put page 10 before page 2.
+        if any(key not in src_dict for key in key_lst):
+            key_lst = natsorted(key_lst)
         rst_dict = {}
         pagename2idx = {}
         idx2pagename = {}

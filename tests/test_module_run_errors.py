@@ -272,6 +272,7 @@ class FailedTranslationReportingTest(unittest.TestCase):
             for name in pages
         }
         project._image_info = {name: {'finish_code': 0} for name in project.pages}
+        project._idx2pagename = dict(enumerate(project.pages))
         project.read_img = Mock(return_value=np.zeros((8, 8, 3), dtype=np.uint8))
         return project
 
@@ -347,7 +348,7 @@ class FailedTranslationReportingTest(unittest.TestCase):
         log_warning.assert_called_once()
 
         # Headless mode logs warning without opening a dialog, and a new run resets the list.
-        manager._failed_pages_reported = False
+        manager._run_finished = False
         project2 = self._project(('page1.png', 'page2.png'))
         translator.translate_textblk_lst.side_effect = None
         with patch.object(module_manager, 'cfg_module', config), \
@@ -412,11 +413,222 @@ class FailedTranslationReportingTest(unittest.TestCase):
         manager = module_manager.ModuleManager(ProjImgTrans())
         self.addCleanup(manager.deleteLater)
         pages = [f'p{i:02d}.png' for i in range(25)]
-        msg = manager._format_failed_translation_message(pages)
+        msg = manager._format_failed_pages_message(failed_translation_pages=pages)
         self.assertIn('25', msg)
         self.assertIn('p19.png', msg)
         self.assertNotIn('p20.png', msg)
         self.assertIn('5 more', msg)
+
+    def test_failed_pages_message_formats_each_stage_combination(self) -> None:
+        manager = module_manager.ModuleManager(ProjImgTrans())
+        self.addCleanup(manager.deleteLater)
+
+        trans_only = manager._format_failed_pages_message(
+            failed_translation_pages=['p1.png'],
+            failed_inpaint_pages=[],
+        )
+        self.assertIn('Translation failed on 1 page(s): p1.png', trans_only)
+        self.assertNotIn('Inpainting failed', trans_only)
+        self.assertIn('Continue', trans_only)
+
+        inpaint_only = manager._format_failed_pages_message(
+            failed_translation_pages=[],
+            failed_inpaint_pages=['p2.png'],
+        )
+        self.assertIn('Inpainting failed on 1 page(s): p2.png', inpaint_only)
+        self.assertNotIn('Translation failed', inpaint_only)
+        self.assertIn('Continue', inpaint_only)
+
+        both = manager._format_failed_pages_message(
+            failed_translation_pages=['p1.png'],
+            failed_inpaint_pages=['p2.png'],
+        )
+        self.assertIn('Translation failed on 1 page(s): p1.png', both)
+        self.assertIn('Inpainting failed on 1 page(s): p2.png', both)
+        self.assertIn(
+            'Translation failed on 1 page(s): p1.png\nInpainting failed on 1 page(s): p2.png',
+            both,
+        )
+        self.assertIn('Continue', both)
+
+        with patch.object(module_manager, 'create_info_dialog') as show_info, \
+                patch.object(module_manager.LOGGER, 'warning') as log_warning, \
+                patch.object(shared, 'HEADLESS', False):
+            manager.imgtrans_thread = SimpleNamespace(
+                failed_translation_pages=['p1.png'],
+                failed_inpaint_pages=['p2.png'],
+                translate_thread=None,
+            )
+            with patch.object(manager, 'failed_translation_pages', return_value=['p1.png']), \
+                    patch.object(manager, 'failed_inpaint_pages', return_value=['p2.png']):
+                manager._report_failed_pages()
+
+        show_info.assert_called_once()
+        self.assertEqual(show_info.call_args.args[0], both)
+        self.assertEqual(log_warning.call_count, 2)
+
+    def test_inpaint_failure_records_failed_page_and_clears_fin_inpaint(self) -> None:
+        config = ModuleConfig()
+        for index in range(4):
+            config.set_stage_enabled(index, index == 3)
+        project = self._project(('page1.png', 'page2.png', 'page3.png'))
+        # Pre-mark page2 as FIN_INPAINT to ensure an exception clears stale status.
+        project._image_info['page2.png']['finish_code'] = RunStatus.FIN_INPAINT
+        project.load_mask_by_imgname = Mock(
+            return_value=np.ones((8, 8), dtype=np.uint8) * 255
+        )
+        project.save_inpainted = Mock()
+
+        def run_inpaint(img, mask, blk_list):
+            if run_inpaint.calls == 1:
+                run_inpaint.calls += 1
+                raise RuntimeError('inpaint failure on page 2')
+            run_inpaint.calls += 1
+            return np.zeros_like(img)
+
+        run_inpaint.calls = 0
+        inpainter = SimpleNamespace(
+            name='fake_inpainter',
+            set_stop_event=Mock(),
+            inpaint=Mock(side_effect=run_inpaint),
+        )
+        manager = self._manager_with_workers(project, translator=None)
+        manager.inpaint_thread.module = inpainter
+
+        with patch.object(module_manager, 'cfg_module', config), \
+                patch.object(pcfg, 'module', config), \
+                patch.dict(global_callbacks._REGISTERED_CALLBACKS, clear=True), \
+                patch.object(module_manager, 'create_error_dialog'), \
+                patch.object(module_manager, 'create_info_dialog') as show_info, \
+                patch.object(module_manager.LOGGER, 'warning') as log_warning, \
+                patch.object(shared, 'HEADLESS', False):
+            manager.imgtrans_thread.clearStopRequest()
+            manager.imgtrans_thread.process_idx_to_page_idx = {}
+            manager.imgtrans_thread._imgtrans_pipeline()
+            manager.finishImgtransPipeline()
+
+        self.assertEqual(manager.imgtrans_thread.inpaint_counter, 3)
+        self.assertTrue(project._image_info['page1.png']['finish_code'] & RunStatus.FIN_INPAINT)
+        self.assertFalse(project._image_info['page2.png']['finish_code'] & RunStatus.FIN_INPAINT)
+        self.assertTrue(project._image_info['page3.png']['finish_code'] & RunStatus.FIN_INPAINT)
+        self.assertEqual(manager.failed_inpaint_pages(), ['page2.png'])
+        show_info.assert_called_once()
+        dialog_msg = show_info.call_args.args[0]
+        self.assertIn('Inpainting failed on 1 page(s): page2.png', dialog_msg)
+        self.assertIn('Continue', dialog_msg)
+        log_warning.assert_called_once()
+
+        # Subsequent successful run clears failed_inpaint_pages and marks all FIN_INPAINT.
+        manager._run_finished = False
+        inpainter.inpaint.side_effect = lambda img, mask, blk_list: np.zeros_like(img)
+        with patch.object(module_manager, 'cfg_module', config), \
+                patch.object(pcfg, 'module', config), \
+                patch.dict(global_callbacks._REGISTERED_CALLBACKS, clear=True), \
+                patch.object(module_manager, 'create_info_dialog') as show_info, \
+                patch.object(shared, 'HEADLESS', False):
+            manager.imgtrans_thread.clearStopRequest()
+            manager.imgtrans_thread.process_idx_to_page_idx = {}
+            manager.imgtrans_thread._imgtrans_pipeline()
+            manager.finishImgtransPipeline()
+
+        self.assertEqual(manager.failed_inpaint_pages(), [])
+        self.assertTrue(project._image_info['page2.png']['finish_code'] & RunStatus.FIN_INPAINT)
+        show_info.assert_not_called()
+
+    def test_translate_finished_waits_for_translation_when_ocr_disabled(self) -> None:
+        config = ModuleConfig()
+        config.set_stage_enabled(0, False)  # detect off
+        config.set_stage_enabled(1, False)  # ocr off
+        config.set_stage_enabled(2, True)   # translate on
+        config.set_stage_enabled(3, True)   # inpaint on
+
+        project = self._project(('page1.png', 'page2.png'))
+        manager = self._manager_with_workers(project, translator=None)
+        manager.progress_msgbox = SimpleNamespace(
+            hide=Mock(),
+            updateInpaintProgress=Mock(),
+            updateTranslateProgress=Mock(),
+        )
+        manager.imgtrans_thread.process_idx_to_page_idx = {0: 0, 1: 1}
+        manager.imgtrans_thread.parallel_trans = True
+        manager.imgtrans_thread.inpaint_counter = 2
+        manager.translate_thread.finished_counter = 1
+        finished_spy = Mock()
+        manager.imgtrans_pipeline_finished.connect(finished_spy)
+
+        with patch.object(module_manager, 'cfg_module', config), \
+                patch.object(pcfg, 'module', config):
+            self.assertFalse(manager.imgtrans_thread.translate_finished())
+            self.assertFalse(manager.proj_finished())
+            self.assertAlmostEqual(manager.progress()['translate'], 0.5)
+
+            manager.on_update_inpaint_progress(2)
+            finished_spy.assert_not_called()
+
+            manager.translate_thread.finished_counter = 2
+            self.assertTrue(manager.imgtrans_thread.translate_finished())
+            self.assertTrue(manager.proj_finished())
+            self.assertAlmostEqual(manager.progress()['translate'], 1.0)
+
+            manager.on_update_translate_progress(2)
+            finished_spy.assert_called_once()
+
+            # When translate stage is disabled, translate_finished stays True even with OCR off.
+            config.set_stage_enabled(2, False)
+            manager.translate_thread.finished_counter = 0
+            self.assertTrue(manager.imgtrans_thread.translate_finished())
+
+    def test_imgtrans_thread_unexpected_exception_stops_pipeline(self) -> None:
+        thread = module_manager.ImgtransThread(
+            module_manager.TextDetectThread(),
+            module_manager.OCRThread(),
+            module_manager.TranslateThread(),
+            module_manager.InpaintThread(),
+        )
+        self.addCleanup(thread.deleteLater)
+        stopped_emitted = Mock()
+        thread.pipeline_stopped.connect(stopped_emitted)
+        thread.job = Mock(side_effect=OSError('unexpected IO error'))
+        with patch.object(module_manager, 'create_error_dialog'):
+            thread.clearStopRequest()
+            thread.run()
+        self.assertTrue(thread.isStopRequested())
+        stopped_emitted.assert_called_once()
+
+    def test_inpaint_action_required_clears_fin_inpaint_and_records_page(self) -> None:
+        config = ModuleConfig()
+        for index in range(4):
+            config.set_stage_enabled(index, index == 3)
+        project = self._project(('page1.png',))
+        project._image_info['page1.png']['finish_code'] = RunStatus.FIN_INPAINT
+        project.load_mask_by_imgname = Mock(return_value=np.ones((8, 8), dtype=np.uint8) * 255)
+        inpainter = SimpleNamespace(
+            name='fake_inpainter',
+            set_stop_event=Mock(),
+            inpaint=Mock(side_effect=LLMUserActionRequiredError('sign in needed')),
+        )
+        manager = self._manager_with_workers(project, translator=None)
+        manager.inpaint_thread.module = inpainter
+        with patch.object(module_manager, 'cfg_module', config), \
+                patch.object(pcfg, 'module', config), \
+                patch.dict(global_callbacks._REGISTERED_CALLBACKS, clear=True), \
+                patch.object(module_manager, '_show_llm_user_action_required_dialog'), \
+                patch.object(module_manager, 'create_info_dialog') as show_info, \
+                patch.object(module_manager.LOGGER, 'warning'), \
+                patch.object(shared, 'HEADLESS', False):
+            manager.imgtrans_thread.clearStopRequest()
+            manager.imgtrans_thread.process_idx_to_page_idx = {}
+            manager.imgtrans_thread._imgtrans_pipeline()
+            manager.on_imgtrans_thread_stopped()
+        self.assertEqual(manager.failed_inpaint_pages(), ['page1.png'])
+        self.assertFalse(project._image_info['page1.png']['finish_code'] & RunStatus.FIN_INPAINT)
+        show_info.assert_called_once()
+
+    def test_progress_handles_zero_pages_without_zero_division(self) -> None:
+        manager = module_manager.ModuleManager(ProjImgTrans())
+        self.addCleanup(manager.deleteLater)
+        manager.imgtrans_thread = SimpleNamespace(num_pages=0, detect_counter=0, ocr_counter=0, inpaint_counter=0, translate_counter=0, parallel_trans=False, translate_thread=None)
+        self.assertEqual(manager.progress(), {})
 
 
 if __name__ == '__main__':

@@ -286,6 +286,28 @@ class DrawingInpainterTest(unittest.TestCase):
             self.canvas.redo()
             np.testing.assert_array_equal(project.inpainted_array, 20)
 
+    def test_on_end_create_rect_reaches_full_image_edges_and_erase_requires_valid_image(self) -> None:
+        from ballontranslator.ui.image_edit import StrokeImgItem
+
+        project = self.canvas.imgtrans_proj
+        project.img_array = np.full((8, 10, 3), 255, np.uint8)
+        project.inpainted_array = np.full((8, 10, 3), 10, np.uint8)
+        project.mask_array = np.zeros((8, 10), np.uint8)
+
+        with patch.object(self.canvas, 'updateLayers'):
+            self.panel.rectTool.click()
+            self.panel.rectPanel.autoChecker.setChecked(False)
+            self.panel.on_end_create_rect(QRectF(0, 0, 10, 8), 0)
+            self.assertEqual(self.panel.rect_inpaint_dict['inpaint_rect'], [0, 0, 10, 8])
+
+        project.img_array = None
+        stroke = Mock(spec=StrokeImgItem)
+        with patch.object(self.canvas, 'removeItem') as remove_item:
+            self.panel.inpaintTool.click()
+            self.panel.on_finish_erasing(stroke)
+        stroke.finishPainting.assert_called_once()
+        remove_item.assert_any_call(stroke)
+
 
 if __name__ == '__main__':
     unittest.main()

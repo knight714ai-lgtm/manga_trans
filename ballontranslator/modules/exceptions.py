@@ -197,6 +197,22 @@ class LLMQuotaExhaustedError(LLMUserActionRequiredError):
         )
 
 
+class LLMProxyError(LLMUserActionRequiredError):
+    """Raised when the configured proxy cannot be used; the request is not sent.
+
+    >>> 'direct' in str(LLMProxyError('ValueError'))
+    True
+    """
+
+    def __init__(self, reason: str = '') -> None:
+        reason_part = f' ({reason})' if reason else ''
+        super().__init__(
+            f'The configured proxy could not be used{reason_part}, and no direct '
+            'connection was made. Check the proxy setting, for example '
+            'http://127.0.0.1:7890.'
+        )
+
+
 class LLMRequestRejectedError(LLMUserActionRequiredError):
     """Raised when a provider rejects a request with a non-retryable status (403/404).
 

@@ -31,8 +31,13 @@ QSpinBox[paintSliderValueEditor="true"]:focus {
     border-bottom: 1px solid rgb(30, 147, 229);
 }
 
+/* Qt 6.12 sizes the line edit from the button rectangles even with NoButtons.
+   Without an explicit border origin they swallow the field and hide its text. */
 QSpinBox[paintSliderValueEditor="true"]::up-button,
-QSpinBox[paintSliderValueEditor="true"]::down-button {
+QSpinBox[paintSliderValueEditor="true"]::down-button,
+QDoubleSpinBox#TextEffectParamEditor::up-button,
+QDoubleSpinBox#TextEffectParamEditor::down-button {
+    subcontrol-origin: border;
     width: 0px;
     height: 0px;
     border: none;
@@ -1321,6 +1326,7 @@ QSpinBox#RunPipelineRangeEnd::up-button,
 QSpinBox#RunPipelineRangeEnd::down-button,
 QSpinBox#RunPipelinePriorContextTokenBudget::up-button,
 QSpinBox#RunPipelinePriorContextTokenBudget::down-button {
+    subcontrol-origin: border;
     width: 0px;
     height: 0px;
     border: none;

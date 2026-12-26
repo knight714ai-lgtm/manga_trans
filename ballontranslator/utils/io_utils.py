@@ -1,7 +1,7 @@
-import json, os, sys, time, io
+import json, os, shutil, sys, tempfile, time, io
 import os.path as osp
 from pathlib import Path
-from typing import List, Union
+from typing import List, Optional, Union
 import base64
 import traceback
 
@@ -160,26 +160,27 @@ def imread(imgpath, read_type=cv2.IMREAD_COLOR, max_retry_limit=5, retry_interva
     num_tries = 0
     while True:
         try:
-            img = Image.open(imgpath)
-            if img.mode == 'CMYK':
-                img = img.convert('RGB')
-            elif img.mode == 'P':
-                img = img.convert('RGBA')
-            elif img.mode == 'LA':
-                # grayscale + alpha (2-channel) isn't handled below; promote to RGBA
-                img = img.convert('RGBA')
-            elif img.mode == '1':
-                img = img.convert('RGBA' if 'transparency' in img.info else 'RGB')
-            if read_type == cv2.IMREAD_GRAYSCALE:
-                img = img.convert('L')
-            img = np.array(img)
+            with Image.open(imgpath) as src_img:
+                img = src_img
+                if img.mode == 'CMYK':
+                    img = img.convert('RGB')
+                elif img.mode == 'P':
+                    img = img.convert('RGBA')
+                elif img.mode == 'LA':
+                    # grayscale + alpha (2-channel) isn't handled below; promote to RGBA
+                    img = img.convert('RGBA')
+                elif img.mode == '1':
+                    img = img.convert('RGBA' if 'transparency' in img.info else 'RGB')
+                if read_type == cv2.IMREAD_GRAYSCALE:
+                    img = img.convert('L')
+                img = np.array(img)
             if img.dtype == np.uint16:
                 # Canvas and model inputs use 8-bit channels; keep the high byte
                 # so 16-bit PNG tones retain their full-range visual mapping.
                 img = (img >> 8).astype(np.uint8)
             if read_type != cv2.IMREAD_GRAYSCALE:
                 if img.ndim == 3 and img.shape[-1] == 1:
-                    img = img[..., :2]
+                    img = img[..., 0]
                 if img.ndim == 2:
                     img = cv2.cvtColor(img, cv2.COLOR_GRAY2RGB)
 
@@ -199,24 +200,134 @@ def imread(imgpath, read_type=cv2.IMREAD_COLOR, max_retry_limit=5, retry_interva
     return img
 
 
+def _cleanup_temp_file(tmp_path: Optional[str]) -> None:
+    if tmp_path and osp.exists(tmp_path):
+        try:
+            os.remove(tmp_path)
+        except OSError as remove_err:
+            LOGGER.warning(f'Failed to remove temporary file {tmp_path}: {remove_err}')
+
+
+_REPLACE_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4)
+
+
+def replace_file(tmp_path: str, target_path: str, *, allow_overwrite: bool = False) -> None:
+    """Move a finished temp file onto ``target_path``, tolerating brief locks.
+
+    Windows refuses the rename while an image viewer, antivirus or sync client
+    has the target open. ``allow_overwrite`` then writes through the existing
+    file, which is not atomic but still works for regenerable images.
+    """
+    for delay in _REPLACE_RETRY_DELAYS:
+        try:
+            os.replace(tmp_path, target_path)
+            return
+        except PermissionError:
+            time.sleep(delay)
+    try:
+        os.replace(tmp_path, target_path)
+    except PermissionError:
+        if not allow_overwrite:
+            raise
+        shutil.copyfile(tmp_path, target_path)
+        _cleanup_temp_file(tmp_path)
+
+
+def atomic_write_bytes(
+    target_path: str,
+    data: bytes,
+    *,
+    prefix: str = '.tmp-',
+    suffix: str = '.tmp',
+    allow_overwrite: bool = False,
+) -> None:
+    """Write ``data`` to a same-directory temp file, fsync, and replace ``target_path``.
+
+    >>> import tempfile
+    >>> with tempfile.TemporaryDirectory() as d:
+    ...     p = osp.join(d, 'demo.bin')
+    ...     atomic_write_bytes(p, b'abc')
+    ...     open(p, 'rb').read()
+    b'abc'
+    """
+    target_dir = osp.dirname(target_path)
+    if target_dir:
+        os.makedirs(target_dir, exist_ok=True)
+    tmp_path: Optional[str] = None
+    try:
+        fd, tmp_path = tempfile.mkstemp(
+            dir=target_dir or '.',
+            prefix=prefix,
+            suffix=suffix,
+        )
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        replace_file(tmp_path, target_path, allow_overwrite=allow_overwrite)
+        tmp_path = None
+    finally:
+        _cleanup_temp_file(tmp_path)
+
+
+def atomic_write_text(
+    target_path: str,
+    text: str,
+    *,
+    encoding: str = 'utf-8',
+    prefix: str = '.tmp-',
+    suffix: str = '.tmp',
+) -> None:
+    """Atomically write encoded ``text`` to ``target_path``."""
+    atomic_write_bytes(
+        target_path,
+        text.encode(encoding),
+        prefix=prefix,
+        suffix=suffix,
+    )
+
+
+def atomic_copy_file(src_path: str, dst_path: str) -> None:
+    """Copy ``src_path`` to ``dst_path`` atomically via a same-directory temp file."""
+    dst_dir = osp.dirname(dst_path)
+    if dst_dir:
+        os.makedirs(dst_dir, exist_ok=True)
+    tmp_path: Optional[str] = None
+    try:
+        fd, tmp_path = tempfile.mkstemp(
+            dir=dst_dir or '.',
+            prefix=osp.basename(dst_path) + '.',
+            suffix='.tmp',
+        )
+        with open(src_path, 'rb') as src_f, os.fdopen(fd, 'wb') as dst_f:
+            shutil.copyfileobj(src_f, dst_f)
+            dst_f.flush()
+            os.fsync(dst_f.fileno())
+        replace_file(tmp_path, dst_path)
+        tmp_path = None
+    finally:
+        _cleanup_temp_file(tmp_path)
+
+
 def imwrite(img_path, img, ext='.png', quality=100, jxl_encode_effort=3):
     # cv2 writing is faster than PIL
-    suffix = Path(img_path).suffix
+    path_obj = Path(img_path)
+    suffix = path_obj.suffix
     ext = ext.lower()
     assert ext in IMG_EXT
     if suffix != '':
-        img_path = img_path.replace(suffix, ext)
+        img_path = str(path_obj.with_suffix(ext))
     else:
-        img_path += ext
+        img_path = str(img_path) + ext
 
     if ext != '.webp':
         quality = min(quality, 100) # for webp quality above 100 the lossless compression is used
-    
+
     # Ensure directory exists
     save_dir = osp.dirname(img_path)
-    if save_dir and not osp.exists(save_dir):
-        os.makedirs(save_dir)
-    
+    if save_dir:
+        os.makedirs(save_dir, exist_ok=True)
+
     encode_param = None
     if ext in {'.jpg', '.jpeg'}:
         encode_param = [cv2.IMWRITE_JPEG_QUALITY, quality]
@@ -226,7 +337,24 @@ def imwrite(img_path, img, ext='.png', quality=100, jxl_encode_effort=3):
         # jxl_encode_effort: https://github.com/Isotr0py/pillow-jpegxl-plugin/issues/23
         # higher values theoretically produce smaller files at the expense of time, 3 seems to strike a balance
         lossless = quality > 99 # quality=100, lossless=False seems to result in larger file compared with lossless=True
-        Image.fromarray(img).save(img_path, quality=quality, lossless=lossless, effort=jxl_encode_effort)
+        tmp_path: Optional[str] = None
+        try:
+            fd, tmp_path = tempfile.mkstemp(
+                dir=save_dir or '.',
+                prefix='.img-',
+                suffix='.jxl',
+            )
+            os.close(fd)
+            Image.fromarray(img).save(
+                tmp_path,
+                quality=quality,
+                lossless=lossless,
+                effort=jxl_encode_effort,
+            )
+            replace_file(tmp_path, img_path, allow_overwrite=True)
+            tmp_path = None
+        finally:
+            _cleanup_temp_file(tmp_path)
         return
     else:
         if len(img.shape) == 3:
@@ -234,7 +362,16 @@ def imwrite(img_path, img, ext='.png', quality=100, jxl_encode_effort=3):
                 img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
             elif img.shape[-1] == 4:
                 img = cv2.cvtColor(img, cv2.COLOR_RGBA2BGRA)
-        cv2.imencode(ext, img, encode_param)[1].tofile(img_path)
+        ok, encoded = cv2.imencode(ext, img, encode_param)
+        if not ok or encoded is None:
+            raise RuntimeError(f'Failed to encode image as {ext}: {img_path}')
+        atomic_write_bytes(
+            img_path,
+            encoded.tobytes(),
+            prefix='.img-',
+            suffix=ext,
+            allow_overwrite=True,
+        )
 
 
 def show_img_by_dict(imgdicts):

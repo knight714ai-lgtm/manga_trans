@@ -41,6 +41,10 @@ def main() -> int:
     env = os.environ.copy()
     env.setdefault('QT_QPA_PLATFORM', 'offscreen')
     env.setdefault('PYTHONIOENCODING', 'utf-8')
+    if sys.platform == 'win32' and 'QT_QPA_FONTDIR' not in env:
+        win_fonts = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'Fonts'
+        if win_fonts.is_dir():
+            env['QT_QPA_FONTDIR'] = str(win_fonts)
 
     passed: List[str] = []
     skipped: List[str] = []

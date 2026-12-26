@@ -23,6 +23,7 @@ from .responses_ws import ResponsesWebSocket, run_async
 from .context.errors import ContextLengthError, is_context_length_error
 from .exceptions import CodexSignInRequiredError, LLMRequestStopped, LLMUserActionRequiredError
 from . import image_generation
+from .http_proxy import normalize_proxy_url
 from ballontranslator.utils.llm_profiles import LLMProfile, THINKING_AUTO, THINKING_DISABLED, normalize_codex_models
 from ballontranslator.utils.logger import logger as LOGGER
 
@@ -73,7 +74,7 @@ def _http_client(proxy: str = '') -> httpx.AsyncClient:
         # Environment proxy mounts otherwise outrank all://. The explicit
         # transport still honors environment certificate configuration.
         kwargs['trust_env'] = False
-        kwargs['mounts'] = {'all://': httpx.AsyncHTTPTransport(proxy=proxy)}
+        kwargs['mounts'] = {'all://': httpx.AsyncHTTPTransport(proxy=normalize_proxy_url(proxy))}
     return httpx.AsyncClient(**kwargs)
 
 

@@ -1491,15 +1491,18 @@ class TextEffectPanelTest(unittest.TestCase):
         self.assertEqual(self.canvas.stack.count(), 1)
 
     def test_multiselect_add_effects_handles_rich_text_fragments(self):
-        project = ProjImgTrans()
-        project.load_from_json(os.path.join(
+        project_path = os.path.join(
             os.path.dirname(__file__),
             '..',
             'data',
             'testpacks',
             'textransform',
             'imgtrans_textransform.json',
-        ))
+        )
+        if not os.path.exists(project_path):
+            self.skipTest('the textransform test pack is not in the repository')
+        project = ProjImgTrans()
+        project.load_from_json(project_path)
         items = [
             TextBlkItem(block, index + 1)
             for index, block in enumerate(project.pages['test copy.png'])

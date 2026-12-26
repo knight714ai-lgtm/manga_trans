@@ -1,6 +1,6 @@
 import numpy as np
 import cv2
-from typing import List
+from typing import List, Optional, Tuple
 
 from ballontranslator.utils.registry import Registry
 from ballontranslator.utils.textblock_mask import extract_ballon_mask
@@ -94,31 +94,41 @@ class InpainterBase(BaseModule):
                 return False
             return hasattr(torch, 'cuda') and isinstance(exc, torch.cuda.OutOfMemoryError)
 
+        def try_inpaint() -> Tuple[Optional[np.ndarray], str]:
+            # Return the OOM instead of handling it in the except block: the
+            # active traceback would keep the failed attempt's tensors allocated.
+            try:
+                return self._inpaint(img, mask, textblock_list, **kwargs), ''
+            except Exception as e:
+                if not is_cuda_oom(e):
+                    raise
+                return None, str(e)
+
+        inpainted, oom_message = try_inpaint()
+        if inpainted is None:
+            soft_empty_cache()
+            inpainted, oom_message = try_inpaint()
+        if inpainted is not None:
+            return inpainted
+
+        soft_empty_cache()
+        if type(self).moveToDevice is InpainterBase.moveToDevice:
+            raise RuntimeError(oom_message)
+        self.logger.warning(
+            f'CUDA out of memory while calling {self.name}, fall back to cpu...\n'
+            'if running into it frequently, consider lowering the inpaint_size'
+        )
+        original_device = None
+        if self.params is not None and 'device' in self.params:
+            original_device = self.get_param_value('device')
+        precision = getattr(self, 'precision', None)
+        self.moveToDevice('cpu')
         try:
             return self._inpaint(img, mask, textblock_list, **kwargs)
-        except Exception as e:
-            if is_cuda_oom(e):
-                soft_empty_cache()
-                try:
-                    return self._inpaint(img, mask, textblock_list, **kwargs)
-                except Exception as ee:
-                    if is_cuda_oom(ee):
-                        self.logger.warning(f'CUDA out of memory while calling {self.name}, fall back to cpu...\n\
-                                            if running into it frequently, consider lowering the inpaint_size')
-                        original_device = None
-                        if self.params is not None and 'device' in self.params:
-                            original_device = self.get_param_value('device')
-                        self.moveToDevice('cpu')
-                        inpainted = self._inpaint(img, mask, textblock_list, **kwargs)
-                        precision = None
-                        if hasattr(self, 'precision'):
-                            precision = self.precision
-                        if original_device is not None:
-                            self.moveToDevice(original_device, precision)
-
-                        return inpainted
-            else:
-                raise e
+        finally:
+            # A failed page must not leave later pages running on the CPU.
+            if original_device is not None:
+                self.moveToDevice(original_device, precision)
 
     def inpaint(self, img: np.ndarray, mask: np.ndarray, textblock_list: List[TextBlock] = None, check_need_inpaint: bool = False, **kwargs: object) -> np.ndarray:
         """Preserve crop and alpha handling for request-specific module options.
@@ -208,4 +218,4 @@ class InpainterBase(BaseModule):
         raise NotImplementedError
     
     def moveToDevice(self, device: str, precision: str = None):
-        raise not NotImplementedError
+        raise NotImplementedError

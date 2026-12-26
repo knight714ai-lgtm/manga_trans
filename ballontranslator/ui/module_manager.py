@@ -1,6 +1,6 @@
 import threading
 import time
-from typing import Callable, List, Optional, Union
+from typing import Callable, List, Optional, Tuple, Union
 import os.path as osp
 
 import numpy as np
@@ -26,7 +26,7 @@ from ballontranslator.modules.exceptions import (
     LLMUserActionRequiredError,
     ModuleRunError,
 )
-from ballontranslator.modules.base import BaseModule, soft_empty_cache
+from ballontranslator.modules.base import BaseModule, coerce_param_value, soft_empty_cache
 from ballontranslator.modules import INPAINTERS, TRANSLATORS, TEXTDETECTORS, OCR, \
     GET_VALID_TRANSLATORS, GET_VALID_TEXTDETECTORS, GET_VALID_INPAINTERS, GET_VALID_OCR, \
     BaseTranslator, InpainterBase, TextDetectorBase, OCRBase, merge_config_module_params
@@ -157,6 +157,18 @@ def _reset_llm_key_required_dialogs():
         _shown_llm_model_dialog_profiles.clear()
     with _llm_base_url_dialog_lock:
         _shown_llm_base_url_dialog_profiles.clear()
+
+
+def _discard_translated_rich_text(blk_list: List[TextBlock]) -> None:
+    """Drop formatting of the previous translation once a new one replaced it.
+
+    >>> block = TextBlock(rich_text='<p>old</p>')
+    >>> _discard_translated_rich_text([block])
+    >>> block.rich_text
+    ''
+    """
+    for blk in blk_list:
+        blk.rich_text = ''
 
 
 def _mark_translation_finished(
@@ -376,7 +388,10 @@ class ModuleThread(QThread):
 
     def initImgtransPipeline(self, proj: ProjImgTrans, stop_event: threading.Event = None):
         if self.isRunning():
-            self.terminate()
+            self.cancel_event.set()
+            if self.pipeline_stop_event is not None:
+                self.pipeline_stop_event.set()
+            self.wait()
         self.imgtrans_proj = proj
         self.finished_counter = 0
         self.pipeline_pagekey_queue.clear()
@@ -661,6 +676,7 @@ class TranslateThread(ModuleThread):
                 page_key=page_key,
                 full_page=True,
             )
+            _discard_translated_rich_text(page)
             _mark_translation_finished(project, page_key, self.translator)
         except LLMUserActionRequiredError as e:
             success = False
@@ -693,6 +709,10 @@ class TranslateThread(ModuleThread):
     def push_pagekey_queue(self, page_key: str):
         self.pipeline_pagekey_queue.append(page_key)
 
+    def push_skipped_page(self) -> None:
+        """Count an unreadable page as processed without translating it."""
+        self.pipeline_pagekey_queue.append(None)
+
     def runTranslatePipeline(self, imgtrans_proj: ProjImgTrans, stop_event: threading.Event):
         self.failed_pages.clear()
         self.initImgtransPipeline(imgtrans_proj, stop_event)
@@ -714,6 +734,10 @@ class TranslateThread(ModuleThread):
                 continue
             
             page_key = self.pipeline_pagekey_queue.pop(0)
+            if page_key is None:
+                self.finished_counter += 1
+                self.progress_changed.emit(self.finished_counter)
+                continue
             self.blockSignals(True)
             try:
                 self._translate_page(self.imgtrans_proj, page_key)
@@ -731,14 +755,11 @@ class TranslateThread(ModuleThread):
                         param=str(e),
                         translator=self.translator.name,
                     )
-                    
+
                 self.blockSignals(False)
                 create_error_dialog(e, msg, 'TranslationFailed')
-                # self.imgtrans_proj = None
-                # self.finished_counter = 0
-                # self.pipeline_pagekey_queue = []
-                # return
-            self.blockSignals(False)
+            finally:
+                self.blockSignals(False)
             if stop_event.is_set():
                 self.module_thread_stopped.emit()
                 break
@@ -765,6 +786,7 @@ class ImgtransThread(QThread):
     ocr_counter = 0
     translate_counter = 0
     inpaint_counter = 0
+    parallel_trans = False
 
     def __init__(self, 
                  textdetect_thread: TextDetectThread,
@@ -785,11 +807,22 @@ class ImgtransThread(QThread):
         self._pipeline_stop_emitted = False
         self.pages_to_process = None
         self.failed_translation_pages: List[str] = []
+        self.failed_inpaint_pages: List[str] = []
+        self.failed_read_pages: List[str] = []
+        # Covers a stop request that lands while the workers are already exiting.
+        self.finished.connect(self.on_module_thread_stopped)
         register_global_callback('user_request_stop', self.isStopRequested)
 
+    @staticmethod
+    def _append_unique_page(target: List[str], page_key: Optional[str]) -> None:
+        if page_key and page_key not in target:
+            target.append(page_key)
+
     def _record_failed_translation_page(self, page_key: Optional[str]) -> None:
-        if page_key and page_key not in self.failed_translation_pages:
-            self.failed_translation_pages.append(page_key)
+        self._append_unique_page(self.failed_translation_pages, page_key)
+
+    def _record_failed_inpaint_page(self, page_key: Optional[str]) -> None:
+        self._append_unique_page(self.failed_inpaint_pages, page_key)
 
     def on_module_thread_stopped(self):
         self._emit_pipeline_stopped_if_ready(imgtrans_running=self.isRunning())
@@ -947,6 +980,7 @@ class ImgtransThread(QThread):
             full_page=True,
         )
         if success:
+            _discard_translated_rich_text(blk_list)
             _mark_translation_finished(project, page_key, self.translator)
         return success
 
@@ -957,11 +991,31 @@ class ImgtransThread(QThread):
         blk_ids: List[int],
         *,
         page_key: str = None,
-    ):
+    ) -> None:
+        # The GUI closes the modal progress and pushes one undo command on this
+        # signal, so it must be sent exactly once, after every stage has ended.
+        try:
+            self._run_blktrans_stages(blk_list, mode, page_key)
+        except Exception as e:
+            _create_page_error_dialog(
+                e,
+                self.tr('Image translation failed.'),
+                'ImageTranslationFailed',
+                page_key,
+                self.tr('Page'),
+            )
+        finally:
+            self.finish_blktrans.emit(mode, blk_ids)
+
+    def _run_blktrans_stages(
+        self,
+        blk_list: List[TextBlock],
+        mode: int,
+        page_key: Optional[str],
+    ) -> None:
         tgt_img = self.imgtrans_proj.img_array if self.imgtrans_proj is not None else None
         tgt_mask = self.imgtrans_proj.mask_array if self.imgtrans_proj is not None else None
         if tgt_img is None:
-            self.finish_blktrans.emit(mode, blk_ids)
             return
         if page_key is None:
             page_key = getattr(self.imgtrans_proj, 'current_img', None)
@@ -980,11 +1034,9 @@ class ImgtransThread(QThread):
                     self.tr('Page'),
                 )
                 self.requestStop()
-                self.finish_blktrans.emit(mode, blk_ids)
                 return
             except LLMRequestStopped:
                 LOGGER.info('OCR stopped by user.')
-                self.finish_blktrans.emit(mode, blk_ids)
                 return
             except ModuleRunError as e:
                 _create_page_error_dialog(
@@ -994,9 +1046,8 @@ class ImgtransThread(QThread):
                     page_key,
                     self.tr('Page'),
                 )
-                self.finish_blktrans.emit(mode, blk_ids)
                 return
-            self.finish_blktrans.emit(mode, blk_ids)
+            self.finish_blktrans_stage.emit('ocr', 100)
 
         if mode != 0 and mode < 3:
             success = self._translate_textblocks(
@@ -1018,7 +1069,7 @@ class ImgtransThread(QThread):
                         page_key,
                         self.translator,
                     )
-            self.finish_blktrans.emit(mode, blk_ids)
+            self.finish_blktrans_stage.emit('translate', 100)
         if self.isStopRequested():
             return
         if mode > 1:
@@ -1055,12 +1106,10 @@ class ImgtransThread(QThread):
                                 self.tr('Page'),
                             )
                             self.requestStop()
-                            self.finish_blktrans.emit(mode, blk_ids)
                             return
                         except LLMRequestStopped:
                             LOGGER.info('Inpainting stopped by user.')
                             self.requestStop()
-                            self.finish_blktrans.emit(mode, blk_ids)
                             return
                         rx1, ry1 = max(0, ox1 - x1), max(0, oy1 - y1)
                         rx2, ry2 = min(x2 - x1, ox2 - x1), min(y2 - y1, oy2 - y1)
@@ -1072,7 +1121,6 @@ class ImgtransThread(QThread):
                                 'inpainted': inpainted[ry1: ry2, rx1: rx2]
                             }
                     self.finish_blktrans_stage.emit('inpaint', int((ii+1) * progress_prod))
-        self.finish_blktrans.emit(mode, blk_ids)
 
     def _imgtrans_pipeline(self) -> None:
         self.detect_counter = 0
@@ -1080,6 +1128,8 @@ class ImgtransThread(QThread):
         self.translate_counter = 0
         self.inpaint_counter = 0
         self.failed_translation_pages.clear()
+        self.failed_inpaint_pages.clear()
+        self.failed_read_pages.clear()
         if isinstance(self.translate_thread, TranslateThread):
             self.translate_thread.failed_pages.clear()
         
@@ -1135,11 +1185,25 @@ class ImgtransThread(QThread):
                 LOGGER.info('Image translation pipeline stopped by user')
                 break
                 
-            img = self.imgtrans_proj.read_img(imgname)
+            try:
+                img = self.imgtrans_proj.read_img(imgname)
+            except Exception as e:
+                LOGGER.error(f'Skipping unreadable page {imgname}: {e}')
+                self._skip_unreadable_page(imgname, low_vram_trans)
+                continue
             mask = blk_list = None
             need_save_mask = False
             blk_removed: List[TextBlock] = []
-            if cfg_module.enable_detect:
+            keep_existing = cfg_module.keep_exist_textlines
+            if cfg_module.enable_detect and keep_existing \
+                    and self.imgtrans_proj.get_page_progress(imgname, RunStatus.FIN_DET):
+                # Only Continue reaches a page that is still marked as detected.
+                # Its new blocks were merged already; merging again duplicates them.
+                mask = self.imgtrans_proj.load_mask_by_imgname(imgname)
+            if cfg_module.enable_detect and mask is not None:
+                self.detect_counter += 1
+                self.update_detect_progress.emit(self.detect_counter)
+            elif cfg_module.enable_detect:
                 # Detection can replace or reorder blocks, so old translations
                 # are never compatible even if detection later fails.
                 self.imgtrans_proj.begin_detection(imgname)
@@ -1155,7 +1219,7 @@ class ImgtransThread(QThread):
                     )
                     break
                 self.detect_counter += 1
-                if pcfg.module.keep_exist_textlines:
+                if keep_existing:
                     blk_list = self.imgtrans_proj.pages[imgname] + blk_list
                     blk_list = sort_regions(blk_list)
                     existed_mask = self.imgtrans_proj.load_mask_by_imgname(imgname)
@@ -1163,7 +1227,8 @@ class ImgtransThread(QThread):
                         mask = np.bitwise_or(mask, existed_mask)
                 self.imgtrans_proj.pages[imgname] = blk_list
 
-                if mask is not None and not cfg_module.enable_ocr:
+                # Continue reuses a merged detection only together with its mask.
+                if mask is not None and (not cfg_module.enable_ocr or keep_existing):
                     self.imgtrans_proj.save_mask(imgname, mask)
                     need_save_mask = False
                     
@@ -1173,9 +1238,14 @@ class ImgtransThread(QThread):
             if blk_list is None:
                 blk_list = self.imgtrans_proj.pages[imgname] if imgname in self.imgtrans_proj.pages else []
 
+            old_formats = None
+            if not cfg_module.enable_detect:
+                old_formats = self._reset_existing_blocks(blk_list)
+
             if cfg_module.enable_ocr:
                 if hasattr(self.ocr, 'set_stop_event'):
                     self.ocr.set_stop_event(self.stop_event)
+                ocr_succeeded = False
                 try:
                     # full_page is an LLMOCR-only extension; preserve the
                     # historical two-argument contract for custom OCR modules.
@@ -1189,6 +1259,7 @@ class ImgtransThread(QThread):
                         ocr_result = self.ocr.run_ocr(img, blk_list)
                     if isinstance(ocr_result, list):
                         blk_list = ocr_result
+                    ocr_succeeded = True
                     self.imgtrans_proj.pages[imgname] = blk_list
                     self.ocr_counter += 1
 
@@ -1249,6 +1320,14 @@ class ImgtransThread(QThread):
                         imgname,
                     )
                     break
+                finally:
+                    # OCR restores its own text; keep the page's look with it.
+                    if not ocr_succeeded and old_formats is not None:
+                        for blk, fg_colors, bg_colors, vertical in old_formats:
+                            blk.set_font_colors(fg_colors, bg_colors)
+                            blk.vertical = vertical
+                if old_formats is not None and not cfg_module.enable_translate:
+                    _discard_translated_rich_text(blk_list)
                 self.imgtrans_proj.update_page_progress(imgname, RunStatus.FIN_OCR)
                 self.update_ocr_progress.emit(self.ocr_counter)
 
@@ -1280,12 +1359,16 @@ class ImgtransThread(QThread):
                     self.inpainter.set_stop_event(self.stop_event)
                 if mask is None:
                     mask = self.imgtrans_proj.load_mask_by_imgname(imgname)
-                    
+
+                inpaint_succeeded = True
                 if mask is not None or cfg_module.inpainter == LLM_INPAINT_KEY:
                     try:
                         inpainted = self.inpainter.inpaint(img, mask, blk_list)
                         self.imgtrans_proj.save_inpainted(imgname, inpainted)
                     except LLMUserActionRequiredError as e:
+                        inpaint_succeeded = False
+                        self._record_failed_inpaint_page(imgname)
+                        self.imgtrans_proj.clear_page_progress(imgname, RunStatus.FIN_INPAINT)
                         _show_llm_user_action_required_dialog(
                             e,
                             self.tr('Inpainting Failed.'),
@@ -1300,6 +1383,9 @@ class ImgtransThread(QThread):
                         self.requestStop()
                         break
                     except Exception as e:
+                        inpaint_succeeded = False
+                        self._record_failed_inpaint_page(imgname)
+                        self.imgtrans_proj.clear_page_progress(imgname, RunStatus.FIN_INPAINT)
                         _create_page_error_dialog(
                             e,
                             self.tr('Inpainting Failed.'),
@@ -1307,9 +1393,10 @@ class ImgtransThread(QThread):
                             imgname,
                             self.tr('Page'),
                         )
-                    
+
                 self.inpaint_counter += 1
-                self.imgtrans_proj.update_page_progress(imgname, RunStatus.FIN_INPAINT)
+                if inpaint_succeeded:
+                    self.imgtrans_proj.update_page_progress(imgname, RunStatus.FIN_INPAINT)
                 self.update_inpaint_progress.emit(self.inpaint_counter)
         
         if cfg_module.enable_translate and low_vram_trans and not self.isStopRequested():
@@ -1320,18 +1407,56 @@ class ImgtransThread(QThread):
                     LOGGER.info('Translation stopped by user')
                     break
                     
-                blk_list = self.imgtrans_proj.pages[imgname]
-                self._translate_full_page(
-                    self.imgtrans_proj,
-                    imgname,
-                    blk_list,
-                )
+                if imgname not in self.failed_read_pages:
+                    self._translate_full_page(
+                        self.imgtrans_proj,
+                        imgname,
+                        self.imgtrans_proj.pages[imgname],
+                    )
                 if self.isStopRequested():
                     break
                 self.translate_counter += 1
                 self.update_translate_progress.emit(self.translate_counter)
 
         self._emit_pipeline_stopped_if_ready(imgtrans_running=False)
+
+    @staticmethod
+    def _reset_existing_blocks(
+        blk_list: List[TextBlock],
+    ) -> List[Tuple[TextBlock, tuple, tuple, bool]]:
+        """Prepare kept blocks right before their page is processed.
+
+        Doing this per page keeps pages that a stopped run never reached intact.
+        Returns the replaced colors and direction so a failed OCR can restore them.
+        """
+        old_formats = [
+            (blk, blk.fg_colors, blk.bg_colors, blk.vertical)
+            for blk in blk_list
+        ]
+        for blk in blk_list:
+            if cfg_module.enable_ocr:
+                blk.set_font_colors((0, 0, 0), (0, 0, 0))
+            blk.vertical = blk.src_is_vertical
+        return old_formats
+
+    def _skip_unreadable_page(self, page_key: str, low_vram_trans: bool) -> None:
+        """Advance every stage past a page whose image cannot be decoded."""
+        self._append_unique_page(self.failed_read_pages, page_key)
+        if cfg_module.enable_detect:
+            self.detect_counter += 1
+            self.update_detect_progress.emit(self.detect_counter)
+        if cfg_module.enable_ocr:
+            self.ocr_counter += 1
+            self.update_ocr_progress.emit(self.ocr_counter)
+        if cfg_module.enable_translate:
+            if self.parallel_trans:
+                self.translate_thread.push_skipped_page()
+            elif not low_vram_trans:
+                self.translate_counter += 1
+                self.update_translate_progress.emit(self.translate_counter)
+        if cfg_module.enable_inpaint:
+            self.inpaint_counter += 1
+            self.update_inpaint_progress.emit(self.inpaint_counter)
 
     def detect_finished(self) -> bool:
         if self.imgtrans_proj is None:
@@ -1344,14 +1469,12 @@ class ImgtransThread(QThread):
         return self.ocr_counter == self.num_pages or not cfg_module.enable_ocr
 
     def translate_finished(self) -> bool:
-        if self.imgtrans_proj is None \
-            or not cfg_module.enable_ocr \
-            or not cfg_module.enable_translate:
+        if self.imgtrans_proj is None or not cfg_module.enable_translate:
             return True
         if self.parallel_trans:
             # 检查翻译计数器是否达到需要处理的页面数
             return self.translate_thread.finished_counter >= self.num_pages
-        return self.translate_counter == self.num_pages or not cfg_module.enable_translate
+        return self.translate_counter == self.num_pages
 
     def inpaint_finished(self) -> bool:
         if self.imgtrans_proj is None or not cfg_module.enable_inpaint:
@@ -1375,10 +1498,13 @@ class ImgtransThread(QThread):
             self._emit_pipeline_stopped_if_ready(imgtrans_running=False)
         except Exception as e:
             create_error_dialog(e, self.tr('Image translation failed.'), 'ImageTranslationFailed')
+            self.requestStop()
+            self._emit_pipeline_stopped_if_ready(imgtrans_running=False)
         finally:
             self.job = None
 
-    def recent_finished_index(self, ref_counter: int) -> int:
+    def finished_page_count(self, ref_counter: int) -> int:
+        """Return how many leading pages have passed every enabled stage."""
         if cfg_module.enable_detect:
             ref_counter = min(ref_counter, self.detect_counter)
         if cfg_module.enable_ocr:
@@ -1391,11 +1517,7 @@ class ImgtransThread(QThread):
             else:
                 ref_counter = min(ref_counter, self.translate_counter)
 
-        process_idx = ref_counter - 1
-        # 将处理索引转换为实际页面索引
-        if hasattr(self, 'process_idx_to_page_idx') and process_idx in self.process_idx_to_page_idx:
-            return self.process_idx_to_page_idx[process_idx]
-        return process_idx
+        return ref_counter
 
 
 def unload_modules(self, module_names):
@@ -1446,7 +1568,9 @@ class ModuleManager(QObject):
         self.config_panel: ConfigPanel = None
         self.parent_widget = None
         self.imgtrans_thread: Optional[ImgtransThread] = None
-        self._failed_pages_reported = False
+        # Set once a run has been reported finished; late worker signals are stale.
+        self._run_finished = False
+        self._finished_page_count = 0
 
     def setupThread(
         self,
@@ -1469,11 +1593,12 @@ class ModuleManager(QObject):
         self.inpaint_thread.finished.connect(self._continue_canvas_inpaint)
 
         self.prepare_msgbox = ProgressMessageBox(self.tr('Preparing module: '), True, parent_widget)
+        self.prepare_msgbox.block_dismiss = True
         self.prepare_msgbox.stop_clicked.connect(self.cancelModulePreparation)
 
         for module_thread in [self.textdetect_thread, self.ocr_thread, self.translate_thread, self.inpaint_thread]:
             module_thread.module_prepare_progress.connect(self.on_module_prepare_progress)
-            module_thread.finish_set_module.connect(lambda th=module_thread: self.on_module_prepare_finished(th))
+            module_thread.finish_set_module.connect(self._on_module_thread_prepare_finished)
             module_thread.finished.connect(self._continue_pending_prepare)
 
         self.package_install_thread = PackageInstallThread()
@@ -1705,8 +1830,11 @@ class ModuleManager(QObject):
         msgbox.addButton(self.tr('Not Now'), QMessageBox.RejectRole)
         auto_install_checker = QCheckBox(self.tr("Install all missing packages and don't show again"))
         msgbox.setCheckBox(auto_install_checker)
-        msgbox.exec()
-        return self._install_and_auto_install_checked(msgbox, install_btn, auto_install_checker)
+        try:
+            msgbox.exec()
+            return self._install_and_auto_install_checked(msgbox, install_btn, auto_install_checker)
+        finally:
+            msgbox.deleteLater()
 
     def _install_batch_missing_packages(
         self,
@@ -2005,8 +2133,11 @@ class ModuleManager(QObject):
         msgbox.addButton(self.tr('Not Now'), QMessageBox.RejectRole)
         auto_install_checker = QCheckBox(self.tr("Install all missing packages and don't show again"))
         msgbox.setCheckBox(auto_install_checker)
-        msgbox.exec()
-        return self._install_and_auto_install_checked(msgbox, install_btn, auto_install_checker)
+        try:
+            msgbox.exec()
+            return self._install_and_auto_install_checked(msgbox, install_btn, auto_install_checker)
+        finally:
+            msgbox.deleteLater()
 
     def _install_missing_packages_and_retry(self, thread: ModuleThread, requirements: List[str], retry_key: tuple):
         accepted, torch_device, torch_cuda_version = self._confirm_torch_install_device(requirements)
@@ -2067,6 +2198,29 @@ class ModuleManager(QObject):
         if self.translate_thread.isRunning():
             self.translate_thread.quit()
 
+    def shutdown_threads(self) -> None:
+        """Cancel all module work and wait until no worker touches the project."""
+        # Cancelled preparations must not start the run that was waiting for them.
+        self._pending_prepare_queue = []
+        self._pending_prepare_success = None
+        self._pending_prepare_failure = None
+        if self.imgtrans_thread is None:
+            return
+        module_threads = (
+            self.textdetect_thread,
+            self.ocr_thread,
+            self.translate_thread,
+            self.inpaint_thread,
+        )
+        self.imgtrans_thread.requestStop()
+        for thread in module_threads:
+            thread.requestCancelModuleInit()
+            if thread.pipeline_stop_event is not None:
+                thread.pipeline_stop_event.set()
+        for thread in (self.imgtrans_thread, *module_threads):
+            if thread.isRunning():
+                thread.wait()
+
     def _module_preparation_running(self) -> bool:
         module_threads = [self.textdetect_thread, self.ocr_thread, self.translate_thread, self.inpaint_thread]
         package_running = self.package_install_thread is not None and self.package_install_thread.isRunning()
@@ -2096,6 +2250,16 @@ class ModuleManager(QObject):
         self.check_inpaint_fin_timer.stop()
         self.inpaint_th_finished.emit()
 
+    def pipelineRunning(self) -> bool:
+        """Whether a page or selected-block run still owns the project blocks."""
+        thread = self.imgtrans_thread
+        if thread is None:
+            return False
+        return thread.isRunning() or (
+            thread.translate_thread.isRunning()
+            and not thread.translate_thread.pipeline_finished()
+        )
+
     def runImgtransPipeline(
         self,
         pages_to_process=None,
@@ -2106,7 +2270,6 @@ class ModuleManager(QObject):
             LOGGER.info('proj file is empty, nothing to do')
             self.progress_msgbox.hide()
             return
-        self.last_finished_index = -1
         self.terminateRunningThread()
         
         if (render_only or cfg_module.all_stages_disabled()) and \
@@ -2150,7 +2313,8 @@ class ModuleManager(QObject):
         self,
         pages_to_process=None,
     ):
-        self._failed_pages_reported = False
+        self._run_finished = False
+        self._finished_page_count = 0
         if self.prepare_msgbox is not None and self.prepare_msgbox.isVisible():
             self.prepare_msgbox.done(0)
         self.progress_msgbox.detect_bar.setVisible(cfg_module.enable_detect)
@@ -2177,6 +2341,9 @@ class ModuleManager(QObject):
         *,
         page_key: str = None,
     ):
+        if self.pipelineRunning():
+            LOGGER.warning('A pipeline is already running; ignoring the new request.')
+            return
         _reset_llm_key_required_dialogs()
         self.terminateRunningThread()
         required_modules = []
@@ -2204,6 +2371,8 @@ class ModuleManager(QObject):
         *,
         page_key: str = None,
     ):
+        # A selected-block run ends through finish_blktrans, never as a page run.
+        self._run_finished = True
         if self.prepare_msgbox is not None and self.prepare_msgbox.isVisible():
             self.prepare_msgbox.done(0)
         self.progress_msgbox.hide_all_bars()
@@ -2233,18 +2402,33 @@ class ModuleManager(QObject):
             raise NotImplementedError(f'Unknown stage: {stage}')
         
     def on_finish_blktrans(self, mode: int, blk_ids: List):
-        self.blktrans_pipeline_finished.emit(mode, blk_ids)
         self.progress_msgbox.hide()
+        self.blktrans_pipeline_finished.emit(mode, blk_ids)
+
+    def _on_module_thread_prepare_finished(self) -> None:
+        thread = self.sender()
+        if isinstance(thread, ModuleThread):
+            self.on_module_prepare_finished(thread)
 
     def _on_update_stage_progress(self, stage: str, progress: int, update_progress: Callable[[int], None]):
-        ri = self.imgtrans_thread.recent_finished_index(progress)
+        finished_count = self.imgtrans_thread.finished_page_count(progress)
         if stage in shared.pbar:
             shared.pbar[stage].update(1)
-        progress = int(progress / self.imgtrans_thread.num_pages * 100)
+        num_pages = self.imgtrans_thread.num_pages
+        progress = int(progress / num_pages * 100) if num_pages > 0 else 100
         update_progress(progress)
-        if ri != self.last_finished_index:
-            self.last_finished_index = ri
-            self.page_trans_finished.emit(ri)
+        # Counters run ahead of queued signals, so one update can cover several
+        # pages and later ones can lag behind. Report each page exactly once.
+        while self._finished_page_count < finished_count:
+            process_idx = self._finished_page_count
+            self._finished_page_count += 1
+            page_idx = self.imgtrans_thread.process_idx_to_page_idx.get(
+                process_idx,
+                process_idx,
+            )
+            page_key = self.imgtrans_proj.idx2pagename(page_idx)
+            if page_key not in self.imgtrans_thread.failed_read_pages:
+                self.page_trans_finished.emit(page_idx)
         if progress == 100:
             self.finishImgtransPipeline()
 
@@ -2263,6 +2447,8 @@ class ModuleManager(QObject):
     def progress(self):
         progress = {}
         num_pages = self.imgtrans_thread.num_pages
+        if num_pages <= 0:
+            return progress
         if cfg_module.enable_detect:
             progress['detect'] = self.imgtrans_thread.detect_counter / num_pages
         if cfg_module.enable_ocr:
@@ -2270,7 +2456,14 @@ class ModuleManager(QObject):
         if cfg_module.enable_inpaint:
             progress['inpaint'] = self.imgtrans_thread.inpaint_counter / num_pages
         if cfg_module.enable_translate:
-            progress['translate'] = self.imgtrans_thread.translate_counter / num_pages
+            if (
+                self.imgtrans_thread.parallel_trans
+                and self.imgtrans_thread.translate_thread is not None
+            ):
+                translate_count = self.imgtrans_thread.translate_thread.finished_counter
+            else:
+                translate_count = self.imgtrans_thread.translate_counter
+            progress['translate'] = translate_count / num_pages
         return progress
 
     def proj_finished(self):
@@ -2281,15 +2474,10 @@ class ModuleManager(QObject):
             return True
         return False
 
-    def failed_translation_pages(self) -> List[str]:
-        """Return deduplicated failed page names recorded across translation workers."""
-        if not isinstance(self.imgtrans_thread, ImgtransThread):
-            return []
+    @staticmethod
+    def _collect_unique_pages(*sources: List[str]) -> List[str]:
         collected: List[str] = []
         seen = set()
-        sources = [self.imgtrans_thread.failed_translation_pages]
-        if isinstance(self.imgtrans_thread.translate_thread, TranslateThread):
-            sources.append(self.imgtrans_thread.translate_thread.failed_pages)
         for pages in sources:
             for page_key in pages:
                 if page_key and page_key not in seen:
@@ -2297,8 +2485,28 @@ class ModuleManager(QObject):
                     collected.append(page_key)
         return collected
 
-    def _format_failed_translation_message(self, failed_pages: List[str]) -> str:
-        """Build a localized summary message for pages that failed translation."""
+    def failed_translation_pages(self) -> List[str]:
+        """Return deduplicated failed page names recorded across translation workers."""
+        if not isinstance(self.imgtrans_thread, ImgtransThread):
+            return []
+        sources = [self.imgtrans_thread.failed_translation_pages]
+        if isinstance(self.imgtrans_thread.translate_thread, TranslateThread):
+            sources.append(self.imgtrans_thread.translate_thread.failed_pages)
+        return self._collect_unique_pages(*sources)
+
+    def failed_inpaint_pages(self) -> List[str]:
+        """Return deduplicated failed page names recorded during inpainting."""
+        if not isinstance(self.imgtrans_thread, ImgtransThread):
+            return []
+        return self._collect_unique_pages(self.imgtrans_thread.failed_inpaint_pages)
+
+    def failed_read_pages(self) -> List[str]:
+        """Return page names skipped because their image could not be read."""
+        if not isinstance(self.imgtrans_thread, ImgtransThread):
+            return []
+        return self._collect_unique_pages(self.imgtrans_thread.failed_read_pages)
+
+    def _format_page_list(self, failed_pages: List[str]) -> str:
         max_listed = 20
         listed = failed_pages[:max_listed]
         remaining = len(failed_pages) - len(listed)
@@ -2308,39 +2516,99 @@ class ModuleManager(QObject):
                 pages=pages_text,
                 count=remaining,
             )
-        return self.tr(
-            'Translation failed on {count} page(s): {pages}\n\n'
-            'You can use "Continue" in the Run dialog to re-translate unfinished pages.'
-        ).format(count=len(failed_pages), pages=pages_text)
+        return pages_text
 
-    def _report_failed_translation_pages(self) -> None:
-        if self._failed_pages_reported:
-            return
-        self._failed_pages_reported = True
-        failed_pages = self.failed_translation_pages()
-        if not failed_pages:
-            return
-        LOGGER.warning(
-            'Translation failed on %d page(s): %s',
-            len(failed_pages),
-            ', '.join(failed_pages),
+    def _format_failed_pages_message(
+        self,
+        failed_translation_pages: Optional[List[str]] = None,
+        failed_inpaint_pages: Optional[List[str]] = None,
+        failed_read_pages: Optional[List[str]] = None,
+    ) -> str:
+        """Build a localized summary message for pages that did not finish."""
+        trans_pages = failed_translation_pages or []
+        inpaint_pages = failed_inpaint_pages or []
+        sections: List[str] = []
+        if failed_read_pages:
+            sections.append(
+                self.tr('Failed to read {count} page(s): {pages}').format(
+                    count=len(failed_read_pages),
+                    pages=self._format_page_list(failed_read_pages),
+                )
+            )
+        if trans_pages:
+            sections.append(
+                self.tr('Translation failed on {count} page(s): {pages}').format(
+                    count=len(trans_pages),
+                    pages=self._format_page_list(trans_pages),
+                )
+            )
+        if inpaint_pages:
+            sections.append(
+                self.tr('Inpainting failed on {count} page(s): {pages}').format(
+                    count=len(inpaint_pages),
+                    pages=self._format_page_list(inpaint_pages),
+                )
+            )
+        if not sections:
+            return ''
+        hint = self.tr(
+            'You can use "Continue" in the Run dialog to re-run unfinished pages.'
         )
+        return '\n'.join(sections) + '\n\n' + hint
+
+    def _report_failed_pages(self) -> None:
+        failed_translation = self.failed_translation_pages()
+        failed_inpaint = self.failed_inpaint_pages()
+        failed_read = self.failed_read_pages()
+        if not (failed_translation or failed_inpaint or failed_read):
+            return
+        if failed_read:
+            LOGGER.warning(
+                'Failed to read %d page(s): %s',
+                len(failed_read),
+                ', '.join(failed_read),
+            )
+        if failed_translation:
+            LOGGER.warning(
+                'Translation failed on %d page(s): %s',
+                len(failed_translation),
+                ', '.join(failed_translation),
+            )
+        if failed_inpaint:
+            LOGGER.warning(
+                'Inpainting failed on %d page(s): %s',
+                len(failed_inpaint),
+                ', '.join(failed_inpaint),
+            )
         if not shared.HEADLESS:
-            create_info_dialog(self._format_failed_translation_message(failed_pages))
+            create_info_dialog(
+                self._format_failed_pages_message(
+                    failed_translation,
+                    failed_inpaint,
+                    failed_read,
+                )
+            )
+
+    def _finish_run(self) -> None:
+        """Report one page run as finished, ignoring repeated or stale signals."""
+        if self._run_finished:
+            return
+        self._run_finished = True
+        self.progress_msgbox.hide()
+        self._report_failed_pages()
+        self.imgtrans_pipeline_finished.emit()
 
     def finishImgtransPipeline(self) -> None:
         # Stopped runs finish through the worker shutdown path, not progress.
         if not self.imgtrans_thread.isStopRequested() and self.proj_finished():
-            self.progress_msgbox.hide()
-            self._report_failed_translation_pages()
-            self.imgtrans_pipeline_finished.emit()
+            # The last update is sent just before run() returns. Headless mode
+            # starts the next directory from here and needs an idle thread.
+            self.imgtrans_thread.wait()
+            self._finish_run()
     
     def on_imgtrans_thread_stopped(self):
         """线程完成时确保关闭进度对话框"""
-        # 线程完成了，直接关闭窗口
-        self.progress_msgbox.hide()
-        self._report_failed_translation_pages()
-        self.imgtrans_pipeline_finished.emit()
+        self._finish_run()
 
     def _select_module(self, module_key: str, module_name: str, valid_modules: List[str]):
         if module_name is None:
@@ -2593,8 +2861,8 @@ class ModuleManager(QObject):
             if convert_dtype:
                 try:
                     val_type = p.get('data_type', type(p['value']))
-                    param_value = val_type(param_value)
-                except ValueError:
+                    param_value = coerce_param_value(param_value, val_type)
+                except (ValueError, TypeError):
                     dtype = type(p['value'])
                     LOGGER.warning(f'Invalid param value {param_value} for defined dtype: {dtype}')
                     return
@@ -2602,8 +2870,8 @@ class ModuleManager(QObject):
         else:
             if convert_dtype:
                 try:
-                    param_value = type(p)(param_value)
-                except ValueError:
+                    param_value = coerce_param_value(param_value, type(p))
+                except (ValueError, TypeError):
                     LOGGER.warning(f'Invalid param value {param_value} for defined dtype: {type(p)}, revert to original value {p}')
                     return
             params[param_key] = param_value
@@ -2628,7 +2896,16 @@ class ModuleManager(QObject):
                 param_widget: ParamComboBox = param_content['widget']
                 param_widget.setCurrentText(p)
         else:
-            module.updateParam(param_key, param_content['content'])
+            try:
+                module.updateParam(param_key, param_content['content'])
+            except Exception as e:
+                # Moving a loaded model can run out of memory; modules restore
+                # their previous device before raising.
+                create_error_dialog(
+                    e,
+                    self.tr('Failed to apply the module setting.'),
+                    'ModuleParamUpdateFailed',
+                )
 
     def handle_page_changed(self) -> None:
         if self._pending_canvas_inpaint is not None:

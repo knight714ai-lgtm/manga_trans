@@ -3,7 +3,7 @@ import re
 import weakref
 import threading
 from itertools import chain
-from typing import Iterator, List, Set, Tuple
+from typing import Iterator, List, Optional, Set, Tuple
 
 from qtpy.QtCore import Qt, QTimer, QThread, Signal, QSize, QObject
 from qtpy.QtGui import QSyntaxHighlighter, QTextCharFormat, QColor
@@ -566,10 +566,12 @@ class DictDownloadThread(QThread):
     True
     """
     progress = Signal(int, int)
-    finished = Signal(bool, str)
+    # Not named "finished": that would hide QThread.finished, the only signal
+    # sent after run() has returned and the thread may be deleted.
+    download_finished = Signal(bool, str)
 
-    def __init__(self, url, save_path):
-        super().__init__()
+    def __init__(self, url: str, save_path: str, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
         self.url = url
         self.save_path = save_path
         self.cancel_event = threading.Event()
@@ -583,9 +585,9 @@ class DictDownloadThread(QThread):
                 progress_callback=self._progress_callback,
                 cancel_event=self.cancel_event
             )
-            self.finished.emit(True, "")
+            self.download_finished.emit(True, "")
         except Exception as e:
-            self.finished.emit(False, str(e))
+            self.download_finished.emit(False, str(e))
 
     def _progress_callback(self, payload):
         if payload.get('event') == 'file_progress':

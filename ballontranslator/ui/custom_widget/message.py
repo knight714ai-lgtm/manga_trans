@@ -128,6 +128,9 @@ class FrameLessMessageBox(QMessageBox):
 class ProgressMessageBox(QDialog):
     showed = Signal()
     stop_clicked = Signal()
+    # Set when the dialog guards a worker that keeps running after dismissal.
+    # Owners then close it through hide()/done(); Escape must not expose the UI.
+    block_dismiss = False
     
     def __init__(self, task_name: str = None, show_stop_btn: bool = False, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -154,6 +157,10 @@ class ProgressMessageBox(QDialog):
             button_layout.addWidget(self.stop_button)
             button_layout.addStretch()
             layout.addLayout(button_layout)
+
+    def reject(self) -> None:
+        if not self.block_dismiss:
+            super().reject()
 
     def on_stop_clicked(self):
         self.stop_clicked.emit()
@@ -198,6 +205,7 @@ class ProgressMessageBox(QDialog):
 
 class ImgtransProgressMessageBox(ProgressMessageBox):
     stop_clicked = Signal()
+    block_dismiss = True
     
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(None, False, *args, **kwargs)

@@ -91,7 +91,10 @@ class FourierUnit(nn.Module):
         if FFT_OP_SUPPORT:
             try:
                 ffted = torch.fft.rfftn(x, dim=fft_dim, norm=self.fft_norm)
-            except:
+            except torch.cuda.OutOfMemoryError:
+                # Not a missing operator; the caller frees memory and retries.
+                raise
+            except Exception:
                 FFT_OP_SUPPORT = False
                 print(f'FFT OP not supported with this card, try run it with cpu...')
         if not FFT_OP_SUPPORT:  # dont use else, it would not be the same
@@ -124,7 +127,8 @@ class FourierUnit(nn.Module):
         if FFT_OP_SUPPORT:
             output = torch.fft.irfftn(ffted, s=ifft_shape_slice, dim=fft_dim, norm=self.fft_norm)
         else:
-            output = torch.fft.irfftn(ffted.to(device='cpu', dtype=torch.float32), s=ifft_shape_slice, dim=fft_dim,
+            # Keep the complex dtype: a real one would drop the phase.
+            output = torch.fft.irfftn(ffted.to(device='cpu'), s=ifft_shape_slice, dim=fft_dim,
                                       norm=self.fft_norm).to(device=ffted.device, dtype=input_dtype)
 
         if self.spatial_scale_factor is not None:

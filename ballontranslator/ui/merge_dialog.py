@@ -105,7 +105,7 @@ class MergeDialog(QDialog):
         self.specific_groups_edit.setMaximumHeight(120)
         self.specific_groups_edit.setEnabled(False)
         self.use_specific_groups.toggled.connect(self.specific_groups_edit.setEnabled)
-        self.use_specific_groups.toggled.connect(lambda checked: self.require_same_label.setDisabled(checked))
+        self.use_specific_groups.toggled.connect(self.require_same_label.setDisabled)
 
         label_layout.addRow(self.use_specific_groups)
         label_layout.addRow(self.specific_groups_edit)

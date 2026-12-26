@@ -312,6 +312,38 @@ class DynamicCallbackLifecycleTest(unittest.TestCase):
         row.deleteLater()
         add_row.deleteLater()
 
+    def test_floating_suggestion_and_linux_window_install_filter_only_while_visible(self):
+        editor = QTextEdit()
+        popup = FloatingSuggestionLabel(editor)
+        hidden_event = TypeSensitiveEvent()
+        app = QApplication.instance()
+        try:
+            self.assertFalse(popup._app_filter_installed)
+            self.assertFalse(popup.eventFilter(app, hidden_event))
+            self.assertFalse(hidden_event.type_requested)
+            popup.show()
+            self.assertTrue(popup._app_filter_installed)
+            popup.hide()
+            self.assertFalse(popup._app_filter_installed)
+        finally:
+            popup.close()
+            popup.deleteLater()
+            editor.deleteLater()
+
+        if LinuxFramelessWindow is not None:
+            win = LinuxFramelessWindow()
+            win_event = TypeSensitiveEvent()
+            try:
+                self.assertFalse(win._app_filter_installed)
+                self.assertFalse(win.eventFilter(win, win_event))
+                self.assertFalse(win_event.type_requested)
+                win.show()
+                self.assertTrue(win._app_filter_installed)
+                win.hide()
+                self.assertFalse(win._app_filter_installed)
+            finally:
+                win.close()
+                win.deleteLater()
 
 
 if __name__ == '__main__':

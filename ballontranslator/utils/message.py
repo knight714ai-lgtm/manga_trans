@@ -1,8 +1,11 @@
+import sys
 import traceback
 from typing import Callable, List, Dict
 
 from . import shared
 from .logger import logger as LOGGER
+
+_reported_unhandled = set()
 
 
 def create_error_dialog(exception: Exception, error_msg: str = None, exception_type: str = None) -> None:
@@ -35,6 +38,31 @@ def create_error_dialog(exception: Exception, error_msg: str = None, exception_t
 
         if not shared.HEADLESS:
             shared.create_errdialog_in_mainthread(error_msg, detail_traceback, exception_type)
+
+
+def report_unhandled_exception(exc_type, exception, exc_traceback) -> None:
+    '''
+        sys.excepthook for the GUI. PyQt aborts the process when an exception
+        leaves a slot unless a hook is installed; unsaved work would be lost.
+    '''
+    if not issubclass(exc_type, Exception):
+        sys.__excepthook__(exc_type, exception, exc_traceback)
+        return
+    location = exc_traceback
+    while location is not None and location.tb_next is not None:
+        location = location.tb_next
+    source = (exc_type, location and (location.tb_frame.f_code.co_filename, location.tb_lineno))
+    if source in _reported_unhandled:
+        # Paint and timer slots can repeat the same failure many times a second.
+        LOGGER.error(f'Unhandled exception repeated: {exception!r}')
+        return
+    _reported_unhandled.add(source)
+    create_error_dialog(
+        exception,
+        'An unexpected error interrupted this action, so the page on screen may be '
+        'incomplete. Restart the program before editing further.',
+        'UnhandledException',
+    )
 
 
 def create_info_dialog(info_msg, btn_type=None, modal: bool = False, frame_less: bool = False, signal_slot_map_list: List[Dict] = None):

@@ -281,6 +281,9 @@ class LamaInpainterMPE(InpainterBase):
             try:
                 with torch.autocast(device_type=self.device, dtype=precision):
                     img_inpainted_torch = self.model(img_torch, mask_torch, rel_pos, direct)
+            except torch.cuda.OutOfMemoryError:
+                # fp32 needs even more memory; let memory_safe_inpaint recover.
+                raise
             except Exception as e:
                 self.logger.error(e)
                 self.logger.error(f'{precision} inference is not supported for this device, use fp32 instead.')
@@ -348,7 +351,7 @@ class LamaLarge(LamaInpainterMPE):
                 'fp32',
                 'bf16'
             ], 
-            'value': 'bf16' if BF16_SUPPORTED == 'cuda' else 'fp32'
+            'value': 'bf16' if BF16_SUPPORTED else 'fp32'
         }, 
     }
 
@@ -448,7 +451,7 @@ class Flux2Klein(InpainterBase):
             }
         ]
 
-    _load_model_keys = {'pipeline'}
+    _load_model_keys = {'pipeline', 'prompt_embeds'}
 
     def __init__(self, **params) -> None:
         super().__init__(**params)
@@ -519,7 +522,7 @@ class Flux2Klein(InpainterBase):
     def updateParam(self, param_key: str, param_content):
         super().updateParam(param_key, param_content)
 
-        if hasattr(self, 'pipeline'):
-            if param_key == 'device':
-                param_device = self.get_param_value('device')
-                self.pipeline.to(device=param_device)
+        if param_key == 'device' and self.all_model_loaded():
+            param_device = self.get_param_value('device')
+            self.pipeline.to(device=param_device)
+            self.prompt_embeds = self.prompt_embeds.to(device=param_device)

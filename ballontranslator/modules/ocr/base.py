@@ -127,6 +127,15 @@ class OCRBase(BaseModule):
                 blk._detected_font_name = ''
                 blk._detected_font_confidence = 0.0
 
+    @staticmethod
+    def _clip_block_box(xyxy, im_h: int, im_w: int) -> Optional[tuple[int, int, int, int]]:
+        x1, y1, x2, y2 = xyxy
+        y1c, y2c = max(0, y1), min(im_h, y2)
+        x1c, x2c = max(0, x1), min(im_w, x2)
+        if y1c < y2c and x1c < x2c:
+            return x1c, y1c, x2c, y2c
+        return None
+
     def _ocr_blk_list(
         self,
         img: np.ndarray,
@@ -138,16 +147,14 @@ class OCRBase(BaseModule):
         im_h, im_w = img.shape[:2]
 
         for i, blk in enumerate(blk_list):
-            x1, y1, x2, y2 = blk.xyxy
             if self.debug_mode > 1:
                 self.logger.debug(
-                    f"Processing block {i+1}/{len(blk_list)}: ({x1, y1, x2, y2})"
+                    f"Processing block {i+1}/{len(blk_list)}: ({tuple(blk.xyxy)})"
                 )
 
-            y1c, y2c = max(0, y1), min(im_h, y2)
-            x1c, x2c = max(0, x1), min(im_w, x2)
-
-            if y1c < y2c and x1c < x2c:
+            clipped = self._clip_block_box(blk.xyxy, im_h, im_w)
+            if clipped is not None:
+                x1c, y1c, x2c, y2c = clipped
                 cropped_img = img[y1c:y2c, x1c:x2c]
                 blk.text = self.ocr_img(cropped_img, **kwargs)
             else:

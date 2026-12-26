@@ -154,9 +154,10 @@ APP = None
 
 def restart():
     global BT
+    # Closing is refused when the project could not be saved.
+    if BT and not BT.close():
+        return
     print('restarting...\n')
-    if BT:
-        BT.close()
     argv = list(sys.argv)
     try:
         main_path = Path(__file__).resolve().parents[0] / '__main__.py'
@@ -429,7 +430,7 @@ def main():
     setup_locks()
 
     from ballontranslator.ui.mainwindow import MainWindow
-    from ballontranslator.utils.message import create_info_dialog
+    from ballontranslator.utils.message import create_info_dialog, report_unhandled_exception
     ballontrans = MainWindow(app, config, open_dir=args.proj_dir, **vars(args))
     delete_on_close = getattr(Qt, 'WidgetAttribute', Qt).WA_DeleteOnClose
     # Destroy the Qt window tree before SIP performs interpreter-exit cleanup.
@@ -437,6 +438,9 @@ def main():
     global BT
     BT = ballontrans
     BT.restart_signal.connect(restart)
+    if not args.headless:
+        # A headless batch must still fail loudly instead of idling forever.
+        sys.excepthook = report_unhandled_exception
 
     if not args.headless:
         ballontrans.show()
@@ -452,6 +456,19 @@ def main():
             'NetworkMirrors',
             'Network mirrors were selected automatically for better access to dependencies and model downloads.',
         ))
+    if program_config.config_load_failed():
+        backup = program_config.corrupt_config_backup
+        create_info_dialog(
+            QApplication.translate(
+                'ConfigRecovery',
+                'The config file could not be read, so default settings are in use. The unreadable file was kept at:\n{path}',
+            ).format(path=backup)
+            if backup is not None
+            else QApplication.translate(
+                'ConfigRecovery',
+                'The config file could not be read or backed up. Default settings are in use and changes will not be saved:\n{path}',
+            ).format(path=shared.CONFIG_PATH)
+        )
     # Let this frame release Qt objects before SIP's interpreter-exit cleanup.
     return app.exec()
 

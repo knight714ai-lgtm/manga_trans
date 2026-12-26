@@ -206,7 +206,8 @@ def download_url_to_file(
         # Keep verification request-local and supplement platform roots with Requests' CA bundle.
         ssl_context = ssl.create_default_context()
         ssl_context.load_verify_locations(cafile=requests.certs.where())
-        u = urlopen(req, context=ssl_context)
+        # Bounds each blocking read, so a stalled server cannot defeat cancellation.
+        u = urlopen(req, context=ssl_context, timeout=30)
         meta = u.info()
         if hasattr(meta, "getheaders"):
             content_length = meta.getheaders("Content-Length")

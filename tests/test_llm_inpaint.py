@@ -1400,6 +1400,67 @@ class LLMInpaintTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'image provider says no'):
             inpainter._request_inpaint(inpainter.profile, np.zeros((2, 2, 3), dtype=np.uint8))
 
+    def test_non_assisted_404_and_daily_quota_429_stop_without_retries(self):
+        from ballontranslator.modules.exceptions import LLMQuotaExhaustedError
+
+        profile = default_profile('OpenAI')
+        profile.api_key = 'sk-test'
+        profile.image_model = 'gpt-image-1.5'
+        profile.image_model_options = ['gpt-image-1.5']
+        requester = LLMImageRequester(image_request_policy=LLMImageRequestPolicy(
+            delay=0, max_requests_per_minute=0, retry_attempts=3, retry_timeout=0,
+        ))
+        for status, body, expected_exc in (
+            (404, {'error': {'message': 'model not found'}}, LLMUserActionRequiredError),
+            (
+                429,
+                {
+                    'error': {
+                        'message': 'Quota exceeded per day',
+                        'details': [{'quotaId': 'GenerateRequestsPerDay'}],
+                    }
+                },
+                LLMQuotaExhaustedError,
+            ),
+        ):
+            requests = []
+
+            def respond(req):
+                requests.append(req)
+                return httpx.Response(status, json=body)
+
+            with self.subTest(status=status):
+                client = httpx.Client(transport=httpx.MockTransport(respond))
+                with client, patch.object(requester, '_initialize_client', return_value=client):
+                    with self.assertRaises(expected_exc):
+                        requester.request_image_with_retries(
+                            profile, None, 'Draw.', profile.image_model
+                        )
+                self.assertEqual(len(requests), 1)
+
+    def test_retry_after_header_on_429_extends_image_retry_wait(self):
+        profile = default_profile('OpenAI')
+        profile.api_key = 'sk-test'
+        profile.image_model = 'gpt-image-1.5'
+        profile.image_model_options = ['gpt-image-1.5']
+        requester = LLMImageRequester(image_request_policy=LLMImageRequestPolicy(
+            delay=0, max_requests_per_minute=0, retry_attempts=2, retry_timeout=0,
+        ))
+        waits = []
+        resp_429 = httpx.Response(
+            429,
+            json={'error': {'message': 'rate limited'}},
+            headers={'Retry-After': '12'},
+        )
+        client = httpx.Client(transport=httpx.MockTransport(lambda req: resp_429))
+        with client, patch.object(requester, '_initialize_client', return_value=client), \
+                patch.object(requester, '_wait', side_effect=waits.append):
+            with self.assertRaisesRegex(RuntimeError, 'HTTP 429'):
+                requester.request_image_with_retries(
+                    profile, None, 'Draw.', profile.image_model
+                )
+        self.assertEqual(waits, [13.0])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1307,7 +1307,9 @@ class RunPipelineDialogTests(unittest.TestCase):
             ),
             imgtrans_proj=project,
             st_manager=SimpleNamespace(updateTextBlkList=lambda: None),
+            _save_before_run=Mock(return_value=True),
             module_manager=SimpleNamespace(
+                pipelineRunning=lambda: False,
                 runImgtransPipeline=lambda *args, **kwargs: calls.append(
                     (args, kwargs)
                 )
@@ -1325,7 +1327,8 @@ class RunPipelineDialogTests(unittest.TestCase):
             },
         )
         self.assertEqual(len(project.pages['001.png']), 1)
-        self.assertEqual(project.pages['002.png'], [])
+        # The worker replaces a page on its turn; queued text survives a stop.
+        self.assertEqual(len(project.pages['002.png']), 1)
         self.assertEqual(len(project.pages['003.png']), 1)
         self.assertEqual(calls, [((['002.png'],), {'render_only': False})])
 
@@ -1375,7 +1378,9 @@ class RunPipelineDialogTests(unittest.TestCase):
             ),
             imgtrans_proj=project,
             st_manager=SimpleNamespace(updateTextBlkList=lambda: None),
+            _save_before_run=Mock(return_value=True),
             module_manager=SimpleNamespace(
+                pipelineRunning=lambda: False,
                 runImgtransPipeline=lambda *args, **kwargs: calls.append(
                     (args, kwargs)
                 )
@@ -1478,7 +1483,9 @@ class RunPipelineDialogTests(unittest.TestCase):
             imgtrans_proj=SimpleNamespace(pages={}),
             st_manager=SimpleNamespace(updateTextBlkList=lambda: None),
             _save_before_render=Mock(return_value=True),
+            _save_before_run=Mock(return_value=True),
             module_manager=SimpleNamespace(
+                pipelineRunning=lambda: False,
                 runImgtransPipeline=lambda *args, **kwargs: calls.append(
                     (args, kwargs)
                 )

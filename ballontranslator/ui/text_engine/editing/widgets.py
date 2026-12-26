@@ -68,15 +68,43 @@ class FloatingSuggestionLabel(QWidget):
         shadow.setOffset(0, 2)
         self.setGraphicsEffect(shadow)
         
+        self._app_filter_installed = False
+
         # Hide the suggestion popup automatically when application focus changes
         app = QApplication.instance()
         if app:
             app.focusChanged.connect(self.on_focus_changed)
-            app.installEventFilter(self)
-            
+
         self.hide()
 
+    def _set_app_event_filter(self, active: bool) -> None:
+        if self._app_filter_installed == active:
+            return
+        app = QApplication.instance()
+        if app is None:
+            return
+        if active:
+            app.installEventFilter(self)
+            self._app_filter_installed = True
+        else:
+            app.removeEventFilter(self)
+            self._app_filter_installed = False
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._set_app_event_filter(True)
+
+    def hideEvent(self, event) -> None:
+        self._set_app_event_filter(False)
+        super().hideEvent(event)
+
+    def closeEvent(self, event) -> None:
+        self._set_app_event_filter(False)
+        super().closeEvent(event)
+
     def eventFilter(self, watched, event):
+        if not self.isVisible():
+            return super().eventFilter(watched, event)
         app = QApplication.instance()
         if watched is not app:
             return super().eventFilter(watched, event)

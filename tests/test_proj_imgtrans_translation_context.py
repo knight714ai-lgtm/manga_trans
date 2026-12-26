@@ -53,7 +53,7 @@ class LLMContextConfigTest(unittest.TestCase):
             ),
             (
                 LLMTranslateContext.PAGE,
-                4096,
+                10000,
                 '',
                 LLMGlossaryMode.Matching,
                 False,
@@ -64,7 +64,7 @@ class LLMContextConfigTest(unittest.TestCase):
 
         invalid_cases = (
             ('llm_glossary_mode', (None, '', 'everything'), LLMGlossaryMode.Matching),
-            ('llm_prior_context_token_budget', (0, -1, False, '4096'), 4096),
+            ('llm_prior_context_token_budget', (0, -1, False, '4096'), 10000),
             (
                 'llm_translate_context',
                 (None, '', True, 'textblock', [], {}),

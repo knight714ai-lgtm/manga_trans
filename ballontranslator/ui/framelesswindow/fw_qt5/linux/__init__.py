@@ -18,9 +18,34 @@ class LinuxFramelessWindow(QWidget):
         self.windowEffect = LinuxWindowEffect(self)
         # self.titleBar = TitleBar(self)
         self._isResizeEnabled = True
+        self._app_filter_installed = False
 
         self.updateFrameless()
-        QCoreApplication.instance().installEventFilter(self)
+
+    def _set_app_event_filter(self, active: bool) -> None:
+        if self._app_filter_installed == active:
+            return
+        app = QCoreApplication.instance()
+        if app is None:
+            return
+        if active:
+            app.installEventFilter(self)
+            self._app_filter_installed = True
+        else:
+            app.removeEventFilter(self)
+            self._app_filter_installed = False
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._set_app_event_filter(True)
+
+    def hideEvent(self, event) -> None:
+        self._set_app_event_filter(False)
+        super().hideEvent(event)
+
+    def closeEvent(self, event) -> None:
+        self._set_app_event_filter(False)
+        super().closeEvent(event)
 
         # self.titleBar.raise_()
         # self.resize(500, 500)
@@ -50,7 +75,8 @@ class LinuxFramelessWindow(QWidget):
 
     def eventFilter(self, obj, event):
         if (
-            not self._isResizeEnabled
+            not self.isVisible()
+            or not self._isResizeEnabled
             or not isinstance(obj, QWidget)
             or obj.window() is not self
             or not isinstance(event, QMouseEvent)

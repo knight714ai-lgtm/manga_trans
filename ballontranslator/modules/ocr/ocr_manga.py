@@ -69,7 +69,17 @@ class MangaOCR(OCRBase):
         return self.model(img)
 
     def updateParam(self, param_key: str, param_content):
-        super().updateParam(param_key, param_content)
-        device = self.params['device']['value']
-        if self.device != device and self.model is not None:
-            self.model.to(device)
+        if param_key == 'device':
+            previous_device = self.device
+            super().updateParam(param_key, param_content)
+            device = self.params['device']['value']
+            if previous_device != device and self.model is not None:
+                try:
+                    self.model.to(device)
+                except Exception:
+                    self.params['device']['value'] = previous_device
+                    self.device = previous_device
+                    raise
+            self.device = device
+        else:
+            super().updateParam(param_key, param_content)

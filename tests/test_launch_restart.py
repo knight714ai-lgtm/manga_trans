@@ -32,14 +32,16 @@ class LaunchRestartTests(unittest.TestCase):
     def test_restart_closes_window_before_replacing_process(self):
         events = []
         window = mock.Mock()
-        window.close.side_effect = lambda: events.append('close')
-
-        with mock.patch.object(launch, 'BT', window), \
-                mock.patch.object(sys, 'argv', ['ballontranslator']), \
-                mock.patch('ballontranslator.launch.os.execv', side_effect=lambda *_: events.append('exec')):
-            launch.restart()
-
-        self.assertEqual(events, ['close', 'exec'])
+        # The window refuses to close while its project cannot be saved.
+        for accepted, expected in ((True, ['close', 'exec']), (False, ['close'])):
+            events.clear()
+            window.close.side_effect = lambda: events.append('close') or accepted
+            with self.subTest(accepted=accepted), \
+                    mock.patch.object(launch, 'BT', window), \
+                    mock.patch.object(sys, 'argv', ['ballontranslator']), \
+                    mock.patch('ballontranslator.launch.os.execv', side_effect=lambda *_: events.append('exec')):
+                launch.restart()
+                self.assertEqual(events, expected)
 
     def test_core_requirements_env_uses_saved_pypi_mirror(self):
         with tempfile.TemporaryDirectory() as tmpdir:

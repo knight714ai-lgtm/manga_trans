@@ -167,7 +167,7 @@ class YSGYoloDetector(TextDetectorBase):
 
         mask = np.zeros_like(img[..., 0])
         if not valid_ids:
-            return [], mask
+            return mask, []
 
         im_h, im_w = img.shape[:2]
         detected_items = []
@@ -235,7 +235,8 @@ class YSGYoloDetector(TextDetectorBase):
     def updateParam(self, param_key: str, param_content):
         super().updateParam(param_key, param_content)
         
-        if param_key == 'model path':
+        # Both take effect through the lazy reload before the next detection.
+        if param_key in {'model path', 'device'}:
             if hasattr(self, 'model'):
                 del self.model
 

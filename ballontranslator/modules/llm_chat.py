@@ -12,12 +12,13 @@ from dataclasses import dataclass
 from typing import Any, Deque, Dict, Optional, Tuple, TYPE_CHECKING
 
 from .context.errors import (
-    is_daily_quota_exhausted,
+    is_quota_exhausted,
     provider_error_message,
     provider_retry_delay,
     provider_status_code,
 )
 from .context.token_usage import format_completion_token_usage
+from .http_proxy import create_http_client
 from .exceptions import (
     LLMApiKeyRequiredError,
     LLMAuthenticationError,
@@ -195,6 +196,28 @@ class LLMChatRequestError(RuntimeError):
         super().__init__(provider_error_message(provider_error))
 
 
+class _ChatThrottleBucket:
+    """Thread-safe monotonic sliding-window throttle shared per endpoint identity."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.request_timestamps: Deque[float] = deque()
+        self.last_request_time: float = 0.0
+
+
+_CHAT_THROTTLE_LOCK = threading.Lock()
+_CHAT_THROTTLES: Dict[Tuple[str, ...], _ChatThrottleBucket] = {}
+
+
+def _shared_chat_throttle_bucket(key: Tuple[str, ...]) -> _ChatThrottleBucket:
+    with _CHAT_THROTTLE_LOCK:
+        bucket = _CHAT_THROTTLES.get(key)
+        if bucket is None:
+            bucket = _ChatThrottleBucket()
+            _CHAT_THROTTLES[key] = bucket
+        return bucket
+
+
 class LLMChatRequester:
     """Issue one profile-backed API or Codex chat request.
 
@@ -215,6 +238,8 @@ class LLMChatRequester:
         ] = None
         self.last_request_time = 0.0
         self._request_timestamps: Deque[float] = deque()
+        self._default_throttle = _ChatThrottleBucket()
+        self._throttle_context = threading.local()
         self.stop_event: Optional[threading.Event] = None
         self._codex_sessions: Dict[Tuple[str, str, int], CodexChatSession] = {}
         self._openai_session: Optional[OpenAIResponsesSession] = None
@@ -249,22 +274,7 @@ class LLMChatRequester:
         return openai
 
     def _http_client(self, proxy: str) -> Any:
-        import httpx  # type: ignore
-
-        if not proxy:
-            return httpx.Client()
-        try:
-            mounts = {
-                'http://': httpx.HTTPTransport(proxy=proxy),
-                'https://': httpx.HTTPTransport(proxy=proxy),
-            }
-            return httpx.Client(mounts=mounts)
-        except Exception as error:
-            self.logger.error(
-                f"Failed to initialize proxy '{proxy}': {error}. "
-                'Proceeding without proxy.'
-            )
-            return httpx.Client()
+        return create_http_client(proxy)
 
     @staticmethod
     def _api_key_for_profile(profile: LLMProfile) -> str:
@@ -313,35 +323,42 @@ class LLMChatRequester:
             previous_client.close()
         return self.client
 
+    def _throttle_bucket(self) -> _ChatThrottleBucket:
+        key = getattr(self._throttle_context, 'key', None)
+        if key is None:
+            return self._default_throttle
+        return _shared_chat_throttle_bucket(key)
+
+    @staticmethod
+    def _throttle_key_for_profile(profile: LLMProfile) -> Tuple[str, ...]:
+        base_url = _normalized_base_url(_openai_sdk_base_url(profile.base_url)).lower()
+        api_key = resolve_api_key(profile).strip()
+        credential_key = api_key if api_key else f'profile:{profile.id}'
+        return (str(profile.backend or ''), base_url, credential_key)
+
     def _respect_delay(self) -> None:
-        rpm = self.get_param_value('max requests per minute')
-        delay = self.get_param_value('delay')
-        if rpm > 0:
-            current_time = time.time()
-            while self._request_timestamps and current_time - self._request_timestamps[0] >= 60.0:
-                self._request_timestamps.popleft()
-            if len(self._request_timestamps) >= rpm:
-                wait_time = 60.0 - (current_time - self._request_timestamps[0])
-                if wait_time > 0:
-                    self.logger.warning(
-                        f'Global RPM limit ({rpm}) reached. Waiting '
-                        f'{wait_time:.2f} seconds.'
-                    )
-                    self._wait(wait_time)
-                current_time = time.time()
-                while self._request_timestamps and current_time - self._request_timestamps[0] >= 60.0:
-                    self._request_timestamps.popleft()
-
-        current_time = time.time()
-        time_since_last_request = current_time - self.last_request_time
-        if time_since_last_request < delay:
-            self._wait(delay - time_since_last_request)
-
-        now = time.time()
-        self.last_request_time = now
-        while self._request_timestamps and now - self._request_timestamps[0] >= 60.0:
-            self._request_timestamps.popleft()
-        self._request_timestamps.append(now)
+        rpm = max(0, int(self.get_param_value('max requests per minute') or 0))
+        delay = max(0.0, float(self.get_param_value('delay') or 0.0))
+        bucket = self._throttle_bucket()
+        while True:
+            wait_time = 0.0
+            with bucket.lock:
+                now = time.monotonic()
+                while bucket.request_timestamps and now - bucket.request_timestamps[0] >= 60.0:
+                    bucket.request_timestamps.popleft()
+                if rpm > 0 and len(bucket.request_timestamps) >= rpm:
+                    wait_time = max(wait_time, 60.0 - (now - bucket.request_timestamps[0]))
+                if delay > 0.0 and bucket.last_request_time > 0.0:
+                    since_last = now - bucket.last_request_time
+                    if since_last < delay:
+                        wait_time = max(wait_time, delay - since_last)
+                if wait_time <= 0.0:
+                    bucket.last_request_time = now
+                    bucket.request_timestamps.append(now)
+                    self.last_request_time = now
+                    self._request_timestamps = bucket.request_timestamps
+                    return
+            self._wait(wait_time)
 
     def _handle_retry_error(
         self,
@@ -374,7 +391,7 @@ class LLMChatRequester:
             ) from error
 
         if status_code == 429:
-            if is_daily_quota_exhausted(provider_error):
+            if is_quota_exhausted(provider_error):
                 raise LLMQuotaExhaustedError(
                     profile_id,
                     profile_name,
@@ -446,7 +463,11 @@ class LLMChatRequester:
                 self._openai_session.close()
                 self._openai_session = None
             from .codex import CodexChatSession, account, request_chat_completion
-            self._respect_delay()
+            self._throttle_context.key = self._throttle_key_for_profile(profile)
+            try:
+                self._respect_delay()
+            finally:
+                self._throttle_context.key = None
             self._check_request_current(stop_event)
             identity = (profile.id, str(api_args['model']), account.generation)
             proxy = str(self.get_param_value('proxy') or '')
@@ -473,7 +494,11 @@ class LLMChatRequester:
             raise LLMUserActionRequiredError('This LLM profile backend is unavailable.')
         openai = self._openai_module()
         client = self._initialize_client(profile)
-        self._respect_delay()
+        self._throttle_context.key = self._throttle_key_for_profile(profile)
+        try:
+            self._respect_delay()
+        finally:
+            self._throttle_context.key = None
         self._check_request_current(stop_event)
         # Only the direct OpenAI endpoint has a known Responses WS contract.
         # Check the SDK's resolved URL, including OPENAI_BASE_URL overrides.

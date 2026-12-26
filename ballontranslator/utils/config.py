@@ -1,4 +1,4 @@
-import json, os, re, string, traceback
+import json, os, re, string, time, traceback
 import os.path as osp
 import copy
 from dataclasses import fields
@@ -12,7 +12,7 @@ from .fontformat import (
 )
 from .structures import List, Dict, Config, field, nested_dataclass
 from .logger import logger as LOGGER
-from .io_utils import json_dump_nested_obj, np, serialize_np
+from .io_utils import atomic_copy_file, atomic_write_text, json_dump_nested_obj, np, serialize_np
 from .llm_profiles import (
     LLMProfile,
     default_codex_profile,
@@ -487,6 +487,8 @@ class ProgramConfig(Config):
         
         with open(cfg_path, 'r', encoding='utf8') as f:
             config_dict = json.loads(f.read())
+        if not isinstance(config_dict, Mapping):
+            raise ValueError('Config file root must be a JSON object.')
 
         font_backend = config_dict.get('font_backend', {})
         if not isinstance(font_backend, Mapping):
@@ -557,18 +559,25 @@ class ProgramConfig(Config):
 
         if 'module' in config_dict:
             module_cfg = config_dict['module']
-            if 'translate_context' not in module_cfg and 'translate_by_textblock' in module_cfg:
-                module_cfg['translate_context'] = (
-                    TranslateContext.TextBlock
-                    if module_cfg['translate_by_textblock']
-                    else TranslateContext.Page
-                )
-            if module_cfg.get('textdetector') == 'rtdetr_v2':
-                module_cfg['textdetector'] = 'ctbd'
-            if 'textdetector_params' in module_cfg:
-                params = module_cfg['textdetector_params']
-                if 'rtdetr_v2' in params:
-                    params['ctbd'] = params.pop('rtdetr_v2')
+            if not isinstance(module_cfg, Mapping):
+                LOGGER.warning('Discard invalid module config: expected an object.')
+                config_dict.pop('module')
+            else:
+                if 'translate_context' not in module_cfg and 'translate_by_textblock' in module_cfg:
+                    module_cfg['translate_context'] = (
+                        TranslateContext.TextBlock
+                        if module_cfg['translate_by_textblock']
+                        else TranslateContext.Page
+                    )
+                if module_cfg.get('textdetector') == 'rtdetr_v2':
+                    module_cfg['textdetector'] = 'ctbd'
+                if 'textdetector_params' in module_cfg:
+                    params = module_cfg['textdetector_params']
+                    if not isinstance(params, Mapping):
+                        LOGGER.warning('Discard invalid module.textdetector_params config: expected an object.')
+                        module_cfg.pop('textdetector_params')
+                    elif 'rtdetr_v2' in params:
+                        params['ctbd'] = params.pop('rtdetr_v2')
 
         effect_notices = set()
         if 'global_fontformat' in config_dict:
@@ -603,6 +612,8 @@ pcfg = ProgramConfig()
 text_styles: List[FontFormat] = []
 active_format: FontFormat = None
 config_created_on_load = False
+corrupt_config_backup: Optional[str] = None
+_corrupt_config_protected = False
 
 def load_textstyle_from(p: str, raise_exception = False):
 
@@ -647,8 +658,10 @@ def load_textstyle_from(p: str, raise_exception = False):
     pcfg.text_styles_path = p
 
 def load_config(config_path: str = None):
-    global config_created_on_load
+    global config_created_on_load, corrupt_config_backup, _corrupt_config_protected
     config_created_on_load = False
+    corrupt_config_backup = None
+    _corrupt_config_protected = False
     if config_path is None:
         config_path = shared.CONFIG_PATH
     if config_path != shared.CONFIG_PATH:
@@ -660,7 +673,21 @@ def load_config(config_path: str = None):
             config = ProgramConfig.load(shared.CONFIG_PATH)
         except Exception as e:
             LOGGER.exception(e)
-            LOGGER.warning("Failed to load config file, using default config")
+            corrupt_backup = f'{shared.CONFIG_PATH}.corrupt.{time.strftime("%Y%m%d-%H%M%S")}'
+            try:
+                atomic_copy_file(shared.CONFIG_PATH, corrupt_backup)
+                corrupt_config_backup = corrupt_backup
+                LOGGER.warning(
+                    f'Failed to load config file; preserved it at {corrupt_backup} '
+                    'and using default config.'
+                )
+            except Exception as backup_err:
+                LOGGER.warning(
+                    f'Failed to load config file and failed to create corrupt backup: {backup_err}'
+                )
+                # The unreadable file is the only copy left, so never replace it.
+                # With a backup, blocking would silently drop every later setting.
+                _corrupt_config_protected = True
             config = ProgramConfig()
             config_created_on_load = True
     else:
@@ -672,16 +699,27 @@ def load_config(config_path: str = None):
     pcfg.merge(config)
 
     p = pcfg.text_styles_path
-    if not osp.exists(pcfg.text_styles_path):
+    if not osp.exists(p):
         dp = osp.join(shared.DEFAULT_TEXTSTYLE_DIR, 'default.json')
         if p != dp and osp.exists(dp):
-            p = dp
             LOGGER.warning(f'Text style {p} does not exist, use the default from {dp}.')
+            p = dp
         else:
-            with open(dp, 'w', encoding='utf8') as f:
-                f.write(json.dumps([],  ensure_ascii=False))
+            atomic_write_text(
+                dp,
+                json.dumps([], ensure_ascii=False),
+                encoding='utf8',
+                prefix=osp.basename(dp) + '.',
+                suffix='.tmp',
+            )
             LOGGER.info(f'New text style file created at {dp}.')
+            p = dp
     load_textstyle_from(p)
+
+
+def config_load_failed() -> bool:
+    """Whether the last load fell back to defaults because the file was unreadable."""
+    return corrupt_config_backup is not None or _corrupt_config_protected
 
 
 def json_dump_program_config(obj, **kwargs):
@@ -697,30 +735,28 @@ def json_dump_program_config(obj, **kwargs):
     return json.dumps(obj, default=lambda o: _default(o), ensure_ascii=False, **kwargs)
 
 
-def _remove_tmp_file(tmp_path: str) -> None:
-    if osp.exists(tmp_path):
-        try:
-            os.remove(tmp_path)
-        except OSError as remove_err:
-            LOGGER.warning(f'Failed to remove temporary file {tmp_path}: {remove_err}')
-
-
-def save_config() -> bool:
-    global pcfg
-    tmp_save_tgt = shared.CONFIG_PATH + '.tmp'
+def save_config(force: bool = False) -> bool:
+    global pcfg, _corrupt_config_protected
+    if _corrupt_config_protected and not force:
+        LOGGER.warning(
+            'Skipping automatic config save to preserve unreadable config file: %s',
+            shared.CONFIG_PATH,
+        )
+        return False
     try:
         pcfg.global_fontformat.text_effects = without_project_raster_effects(
             pcfg.global_fontformat.text_effects
         )
-        config_dir = osp.dirname(shared.CONFIG_PATH)
-        if config_dir and not osp.exists(config_dir):
-            os.makedirs(config_dir)
-        with open(tmp_save_tgt, 'w', encoding='utf8') as f:
-            f.write(json_dump_program_config(pcfg))
-        os.replace(tmp_save_tgt, shared.CONFIG_PATH)
+        atomic_write_text(
+            shared.CONFIG_PATH,
+            json_dump_program_config(pcfg),
+            encoding='utf8',
+            prefix=osp.basename(shared.CONFIG_PATH) + '.',
+            suffix='.tmp',
+        )
+        _corrupt_config_protected = False
     except Exception as e:
-        _remove_tmp_file(tmp_save_tgt)
-        LOGGER.error(f'Failed save config to {tmp_save_tgt}: {e}')
+        LOGGER.error(f'Failed save config to {shared.CONFIG_PATH}: {e}')
         LOGGER.error(traceback.format_exc())
         return False
 
@@ -730,26 +766,24 @@ def save_config() -> bool:
 
 def save_text_styles(raise_exception: bool = False) -> bool:
     global pcfg, text_styles
-    tmp_save_tgt = pcfg.text_styles_path + '.tmp'
     try:
         for style in text_styles:
             style.text_effects = without_project_raster_effects(
                 style.text_effects
             )
-        style_dir = osp.dirname(pcfg.text_styles_path)
-        if style_dir and not osp.exists(style_dir):
-            os.makedirs(style_dir)
-        with open(tmp_save_tgt, 'w', encoding='utf8') as f:
-            f.write(json_dump_nested_obj(text_styles))
-        os.replace(tmp_save_tgt, pcfg.text_styles_path)
+        atomic_write_text(
+            pcfg.text_styles_path,
+            json_dump_nested_obj(text_styles),
+            encoding='utf8',
+            prefix=osp.basename(pcfg.text_styles_path) + '.',
+            suffix='.tmp',
+        )
     except Exception as e:
-        _remove_tmp_file(tmp_save_tgt)
-        LOGGER.error(f'Failed save text style to {tmp_save_tgt}: {e}')
+        LOGGER.error(f'Failed save text style to {pcfg.text_styles_path}: {e}')
         LOGGER.error(traceback.format_exc())
         if raise_exception:
             raise e
         return False
 
     LOGGER.info('Text style saved')
-    return True
     return True

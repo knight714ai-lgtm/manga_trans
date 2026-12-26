@@ -1,6 +1,6 @@
 import gc
 import os
-from typing import Callable, Dict, List
+from typing import Any, Callable, Dict, List
 from copy import deepcopy
 import re
 import importlib
@@ -181,6 +181,22 @@ def standardize_module_params(params):
         params[k] = v
 
 
+def coerce_param_value(value: Any, val_type: Callable[[Any], Any]) -> Any:
+    """Convert an edited parameter; raise ValueError or TypeError if impossible.
+
+    >>> coerce_param_value('False', bool), coerce_param_value('3', int)
+    (False, 3)
+    """
+    if val_type is bool and isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in {'true', '1', 'yes', 'on'}:
+            return True
+        if lowered in {'false', '0', 'no', 'off'}:
+            return False
+        raise ValueError(f'Invalid boolean literal: {value!r}')
+    return val_type(value)
+
+
 class BaseModule:
     """Base class for lazily loaded module implementations.
 
@@ -212,6 +228,8 @@ class BaseModule:
     _load_model_keys: set = None
 
     def __init__(self, **params) -> None:
+        if self.params is not None:
+            self.params = deepcopy(self.params)
         standardize_module_params(self.params)
         if self.params is not None and '__param_patched' not in params:
             params = patch_module_params(params, self.params, self)
@@ -233,18 +251,22 @@ class BaseModule:
         p = self.params[param_key]
         if isinstance(p, dict):
             if convert_dtype:
+                val_type = p.get('data_type', type(p['value']))
                 try:
-                    val_type = p.get('data_type', type(p['value']))
-                    param_value = val_type(param_value)
-                except ValueError:
+                    param_value = coerce_param_value(param_value, val_type)
+                except (ValueError, TypeError):
                     dtype = type(p['value'])
-                    self.logger.warning(f'Invalid param value {param_value} for defined dtype: {dtype}')
+                    self.logger.warning(
+                        f'Invalid param value {param_value} for defined dtype: {dtype}, '
+                        f'revert to original value {p["value"]}'
+                    )
+                    return
             p['value'] = param_value
         else:
             if convert_dtype:
                 try:
-                    param_value = type(p)(param_value)
-                except ValueError:
+                    param_value = coerce_param_value(param_value, type(p))
+                except (ValueError, TypeError):
                     self.logger.warning(f'Invalid param value {param_value} for defined dtype: {type(p)}, revert to original value {p}')
                     param_value = p
             self.params[param_key] = param_value

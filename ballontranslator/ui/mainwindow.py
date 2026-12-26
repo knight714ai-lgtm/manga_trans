@@ -166,6 +166,14 @@ class MainWindow(mainwindow_cls):
         self._render_only = False
         self._render_global_format = None
         self._llm_context_dirty = False
+        self._startup_show_release_info = bool(exec_args.get('show_release_info', False))
+        self._pending_update_payload = None
+        self._startup_update_timer = QTimer(self)
+        self._startup_update_timer.setSingleShot(True)
+        self._startup_update_timer.timeout.connect(self._on_startup_update_timeout)
+        self._apply_update_timer = QTimer(self)
+        self._apply_update_timer.setSingleShot(True)
+        self._apply_update_timer.timeout.connect(self._on_apply_pending_update)
 
         self.setupThread()
         self.setupUi()
@@ -193,16 +201,9 @@ class MainWindow(mainwindow_cls):
             self.hideSystemTitleBar()
             self.showMaximized()
 
-        show_release_info = exec_args.get('show_release_info', False)
-        if not shared.HEADLESS and (show_release_info or pcfg.check_update_on_startup):
+        if not shared.HEADLESS and (self._startup_show_release_info or pcfg.check_update_on_startup):
             # Defer startup update checks until the event loop can paint progress.
-            QTimer.singleShot(
-                500,
-                lambda: self.check_for_updates(
-                    manual=False,
-                    show_release_info=show_release_info,
-                ),
-            )
+            self._startup_update_timer.start(500)
         # The callbacks cannot run until construction returns to the event loop.
         QTimer.singleShot(0, start_effect_paint_numba_warmup)
         QTimer.singleShot(0, start_grid_numba_warmup)
@@ -272,10 +273,10 @@ class MainWindow(mainwindow_cls):
         self.leftBar.save_proj.connect(self.manual_save)
         self.leftBar.export_doc.connect(self.on_export_doc)
         self.leftBar.import_doc.connect(self.on_import_doc)
-        self.leftBar.export_src_txt.connect(lambda : self.on_export_txt(dump_target='source'))
-        self.leftBar.export_trans_txt.connect(lambda : self.on_export_txt(dump_target='translation'))
-        self.leftBar.export_src_md.connect(lambda : self.on_export_txt(dump_target='source', suffix='.md'))
-        self.leftBar.export_trans_md.connect(lambda : self.on_export_txt(dump_target='translation', suffix='.md'))
+        self.leftBar.export_src_txt.connect(self._on_export_src_txt)
+        self.leftBar.export_trans_txt.connect(self._on_export_trans_txt)
+        self.leftBar.export_src_md.connect(self._on_export_src_md)
+        self.leftBar.export_trans_md.connect(self._on_export_trans_md)
         self.leftBar.import_trans_txt.connect(self.on_import_trans_txt)
 
         self.pageList = PageListView()
@@ -659,6 +660,46 @@ class MainWindow(mainwindow_cls):
         self.configPanel.setLatestVersion(self.tr('Checking...'))
         self.update_thread.checkLatest(show_release_info=show_release_info)
 
+    def _on_startup_update_timeout(self) -> None:
+        self.check_for_updates(
+            manual=False,
+            show_release_info=self._startup_show_release_info,
+        )
+
+    def _on_apply_pending_update(self) -> None:
+        payload = self._pending_update_payload
+        self._pending_update_payload = None
+        if payload is not None:
+            info, current = payload
+            self.apply_confirmed_update(info, current)
+
+    def _on_export_src_txt(self) -> None:
+        self.on_export_txt(dump_target='source')
+
+    def _on_export_trans_txt(self) -> None:
+        self.on_export_txt(dump_target='translation')
+
+    def _on_export_src_md(self) -> None:
+        self.on_export_txt(dump_target='source', suffix='.md')
+
+    def _on_export_trans_md(self) -> None:
+        self.on_export_txt(dump_target='translation', suffix='.md')
+
+    def _on_draw_tool_shortcut(self) -> None:
+        shortcut = self.sender()
+        if shortcut is None:
+            return
+        tool_name = shortcut.property('draw_tool_name')
+        tool_key = shortcut.property('draw_tool_key')
+        if tool_name is not None and tool_key is not None:
+            self.drawingPanel.shortcutSetCurrentToolByName(tool_name, tool_key)
+
+    def _on_merge_current_clicked(self) -> None:
+        self.run_merge_task(on_current=True)
+
+    def _on_merge_all_clicked(self) -> None:
+        self.run_merge_task(on_current=False)
+
     def apply_confirmed_update(self, release_info, current_version: str):
         if self.update_thread.isBusy():
             LOGGER.info('Ignored update apply request because an update check or update is already running.')
@@ -701,10 +742,8 @@ class MainWindow(mainwindow_cls):
         if result.status in {'available', 'preview'}:
             allow_update = result.status == 'available'
             if self.confirm_update_release(result, allow_update=allow_update) and allow_update:
-                QTimer.singleShot(
-                    0,
-                    lambda info=result.release_info, current=result.current_version: self.apply_confirmed_update(info, current),
-                )
+                self._pending_update_payload = (result.release_info, result.current_version)
+                self._apply_update_timer.start(0)
             return
 
         if result.status == 'up_to_date':
@@ -744,7 +783,10 @@ class MainWindow(mainwindow_cls):
             allow_update=allow_update,
         )
         accepted = getattr(getattr(QDialog, 'DialogCode', QDialog), 'Accepted')
-        return dialog.exec() == accepted
+        try:
+            return dialog.exec() == accepted
+        finally:
+            dialog.deleteLater()
 
     def set_display_lang(self, lang: str):
         self.retranslateUI()
@@ -898,9 +940,6 @@ class MainWindow(mainwindow_cls):
         save_config()
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if self.font_change_detector is not None:
-            self.font_change_detector.stop()
-        self.font_refresh.shutdown()
         # Pending numeric edits are not dirty until they commit. Resolve them
         # before the close-time dirty check and final config snapshot.
         self.st_manager.formatpanel.resolve_text_transform_edits_for_save()
@@ -908,18 +947,51 @@ class MainWindow(mainwindow_cls):
         if self.auto_tate_chu_yoko_thread.isRunning():
             self.auto_tate_chu_yoko_thread.request_stop()
             self.auto_tate_chu_yoko_thread.wait()
-        if not self.imgtrans_proj.is_empty:
-            self.conditional_save(keep_exist_as_backup=True)
-        while True:
-            if not self.imsave_thread.isRunning():
-                break
-            time.sleep(0.1)
+        # Everything that writes project blocks has to end before the final save.
+        self.module_manager.shutdown_threads()
+        if hasattr(self, 'merge_thread') and self.merge_thread is not None and self.merge_thread.isRunning():
+            self.merge_thread.requestStop()
+            self.merge_thread.wait()
+        if self.import_doc_thread is not None and self.import_doc_thread.isRunning():
+            self.import_doc_thread.wait()
+        if (
+            not self.imgtrans_proj.is_empty
+            and not self.conditional_save(keep_exist_as_backup=True)
+            and not self._confirm_close_without_saving()
+        ):
+            event.ignore()
+            return
+        self._startup_update_timer.stop()
+        self._apply_update_timer.stop()
+        if self.font_change_detector is not None:
+            self.font_change_detector.stop()
+        self.font_refresh.shutdown()
+        self.configPanel.stop_dict_download()
+        if self.imsave_thread.isRunning():
+            self.imsave_thread.wait()
+        for worker in (self.export_doc_thread, self.update_thread):
+            if worker is not None and worker.isRunning():
+                worker.wait()
         self.st_manager.hovering_transwidget = None
         self.st_manager.blockSignals(True)
         self.canvas.prepareClose()
         pcfg.custom_colors = _current_custom_colors()
         self.save_config()
         return super().closeEvent(event)
+
+    def _confirm_close_without_saving(self) -> bool:
+        if shared.HEADLESS:
+            return True
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Icon.Warning)
+        msg.setText(self.tr('Failed to save project files.'))
+        msg.setInformativeText(self.tr('Close anyway and lose the unsaved changes?'))
+        msg.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        msg.setDefaultButton(QMessageBox.StandardButton.No)
+        try:
+            return msg.exec_() == QMessageBox.StandardButton.Yes
+        finally:
+            msg.deleteLater()
 
     def changeEvent(self, event: QEvent):
         if event.type() == QEvent.Type.WindowStateChange:
@@ -937,9 +1009,12 @@ class MainWindow(mainwindow_cls):
         msg = QMessageBox()
         msg.setText(self.tr('Restart to apply changes? \n'))
         msg.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        ret = msg.exec_()
-        if ret == QMessageBox.StandardButton.Yes:
-            self.restart_signal.emit()
+        try:
+            ret = msg.exec_()
+            if ret == QMessageBox.StandardButton.Yes:
+                self.restart_signal.emit()
+        finally:
+            msg.deleteLater()
 
     def save_config(self):
         save_config()
@@ -947,7 +1022,8 @@ class MainWindow(mainwindow_cls):
     def onHideCanvas(self):
         self.canvas.clearToolStates()
 
-    def conditional_save(self, keep_exist_as_backup=False):
+    def conditional_save(self, keep_exist_as_backup: bool = False) -> bool:
+        """Save the current page when needed; return False only if saving failed."""
         if self.canvas.projstate_unsaved and not self.opening_dir:
             update_scene_text = self.canvas.text_change_unsaved()
             draw_changed = self.canvas.draw_change_unsaved()
@@ -965,16 +1041,22 @@ class MainWindow(mainwindow_cls):
                         'Failed to save LLM context edits: %s',
                         error,
                     )
-                    return
+                    create_error_dialog(
+                        error,
+                        self.tr('Failed to save project files.'),
+                        'ProjectSaveFailed',
+                    )
+                    return False
                 self._llm_context_dirty = False
                 self.canvas.setProjSaveState(False)
-                return
+                return True
             save_proj = update_scene_text or self._llm_context_dirty
             save_rst_only = not draw_changed
             if not save_rst_only:
                 save_proj = True
             
-            self.saveCurrentPage(update_scene_text, save_proj, restore_interface=True, save_rst_only=save_rst_only, keep_exist_as_backup=keep_exist_as_backup)
+            return self.saveCurrentPage(update_scene_text, save_proj, restore_interface=True, save_rst_only=save_rst_only, keep_exist_as_backup=keep_exist_as_backup)
+        return True
 
     def pageListCurrentItemChanged(self):
         item = self.pageList.currentItem()
@@ -1070,11 +1152,9 @@ class MainWindow(mainwindow_cls):
         for tool_name, shortcut_key in drawpanel_shortcuts.items():
             shortcut = QShortcut(QKeySequence(shortcut_key), self)
             key = getattr(QKEY, f'Key_{shortcut_key}')
-            shortcut.activated.connect(partial(
-                self.drawingPanel.shortcutSetCurrentToolByName,
-                tool_name,
-                key,
-            ))
+            shortcut.setProperty('draw_tool_name', tool_name)
+            shortcut.setProperty('draw_tool_key', key)
+            shortcut.activated.connect(self._on_draw_tool_shortcut)
             self.drawingPanel.setShortcutTip(tool_name, shortcut_key)
 
     def shortcutNext(self):
@@ -1247,8 +1327,8 @@ class MainWindow(mainwindow_cls):
             from ballontranslator.utils import merger
             
             self.merge_dialog = MergeDialog(self)
-            self.merge_dialog.run_current_clicked.connect(lambda: self.run_merge_task(on_current=True))
-            self.merge_dialog.run_all_clicked.connect(lambda: self.run_merge_task(on_current=False))
+            self.merge_dialog.run_current_clicked.connect(self._on_merge_current_clicked)
+            self.merge_dialog.run_all_clicked.connect(self._on_merge_all_clicked)
         
         if self.merge_dialog.isVisible():
             self.merge_dialog.raise_()
@@ -1444,6 +1524,7 @@ class MainWindow(mainwindow_cls):
                 # 刷新画布
                 self.canvas.updateCanvas()
                 self.st_manager.updateSceneTextitems()
+                self.canvas.setProjSaveState(True)
                 final_count = len(final_shapes)
                 QMessageBox.information(self, "成功", f"合并完成: 框数 {initial_count} -> {final_count} (减少了 {initial_count - final_count} 个)")
             else:
@@ -1457,6 +1538,12 @@ class MainWindow(mainwindow_cls):
                 detail_msg += "4. 检查标签是否在黑名单中"
                 QMessageBox.warning(self, "提示", detail_msg)
         else:
+            # Flush pending edits before merging the on-disk project JSON.
+            if self.canvas.projstate_unsaved and not self.saveCurrentPage(save_result=False):
+                return
+            if not self.imsave_thread.wait_for_saves(self):
+                return
+
             # 对所有文件运行
             img_list = list(self.imgtrans_proj.pages.keys())
             if not img_list:
@@ -1513,8 +1600,10 @@ class MainWindow(mainwindow_cls):
                 self.imgtrans_proj.set_current_img(current_img)
                 self.canvas.updateCanvas()
                 self.st_manager.updateSceneTextitems()
-        except:
-            pass
+        except Exception as e:
+            LOGGER.exception(e)
+            create_error_dialog(e, self.tr('Failed to reload merged project.'))
+            return
         
         # 显示结果
         total = success_count + fail_count
@@ -1667,22 +1756,29 @@ class MainWindow(mainwindow_cls):
                     mask_path = self.imgtrans_proj.get_mask_path()
                     mask_array = self.imgtrans_proj.mask_array
                     if mask_array is not None:
-                        self.imsave_thread.saveImg(mask_path, mask_array, save_params={'ext': pcfg.intermediate_imgsave_ext})
+                        self.imsave_thread.saveImg(mask_path, mask_array.copy(), save_params={'ext': pcfg.intermediate_imgsave_ext})
                     inpainted_path = self.imgtrans_proj.get_inpainted_path()
                     if self.canvas.drawingLayer.drawed():
-                        inpainted = self.canvas.base_pixmap.copy()
-                        painter = QPainter(inpainted)
+                        inpainted_pixmap = self.canvas.base_pixmap.copy()
+                        painter = QPainter(inpainted_pixmap)
                         painter.drawPixmap(0, 0, self.canvas.drawingLayer.get_drawed_pixmap())
                         painter.end()
+                        inpainted = inpainted_pixmap.toImage()
                     else:
-                        inpainted = self.imgtrans_proj.inpainted_array
+                        inpainted_array = self.imgtrans_proj.inpainted_array
+                        inpainted = inpainted_array.copy() if inpainted_array is not None else None
                     if inpainted is not None:
                         self.imsave_thread.saveImg(inpainted_path, inpainted, save_params={'ext': pcfg.intermediate_imgsave_ext}, keep_alpha=self.imgtrans_proj.current_has_alpha())
             except Exception as error:
                 save_failed = True
                 LOGGER.error(f"Failed to save project files: {error}")
-                if not save_result:
-                    create_error_dialog(error, self.tr('Failed to save project files.'))
+                # Clearing the undo stacks on a page change must not hide this.
+                self._llm_context_dirty = True
+                create_error_dialog(
+                    error,
+                    self.tr('Failed to save project files.'),
+                    'ProjectSaveFailed',
+                )
 
         # Batch rendering writes the result later; keep dirty markers until IO finishes.
         if not save_result:
@@ -2136,10 +2232,24 @@ class MainWindow(mainwindow_cls):
         self.llmContextEditor.refresh_context()
 
         # save proj file on page trans finished
-        self.imgtrans_proj.save()
-        self._llm_context_dirty = False
+        try:
+            self.imgtrans_proj.save()
+            self._llm_context_dirty = False
+        except Exception as error:
+            # An exception leaving a slot aborts the process. The next page
+            # retries; until then this dirty source keeps the project unsaved.
+            self._llm_context_dirty = True
+            LOGGER.error(f'Failed to save project files: {error}')
+            create_error_dialog(
+                error,
+                self.tr('Failed to save project files.'),
+                'ProjectSaveFailed',
+            )
 
         self.saveCurrentPage(False, False)
+        if self._llm_context_dirty:
+            # Rendering alone reports a saved page; its project data is not.
+            self.canvas.setProjSaveState(True)
 
     def on_savestate_changed(self, unsaved: bool) -> None:
         if not unsaved and self._llm_context_dirty:
@@ -2215,12 +2325,7 @@ class MainWindow(mainwindow_cls):
         msgbox.move(p)
 
     def on_closebtn_clicked(self):
-        if self.imsave_thread.isRunning():
-            self.imsave_thread.finished.connect(self.close)
-            mb = FrameLessMessageBox()
-            mb.setText(self.tr('Saving image...'))
-            self.imsave_thread.finished.connect(mb.close)
-            mb.exec()
+        if self.imsave_thread.isRunning() and not self.imsave_thread.wait_for_saves(self):
             return
         self.close()
 
@@ -2244,24 +2349,38 @@ class MainWindow(mainwindow_cls):
         self.module_manager.module_selection_changed.connect(
             dialog.setModuleSelection
         )
+        selected_pages = None
+        preserve_style = False
         try:
             result = dialog.exec_()
-            if result == RunPipelineDialog.CONTINUE:
-                self._run_imgtrans_wo_textstyle_update = False
-                self.on_run_imgtrans(continue_mode=True)
-                return
             if result == RunPipelineDialog.RENDER:
-                self._run_imgtrans_wo_textstyle_update = (
-                    dialog.render_without_text_style_update.isChecked()
-                )
-                self.on_run_imgtrans(render_only=True)
-                return
-            if result != RunPipelineDialog.RUN:
-                return
-            self._run_imgtrans_wo_textstyle_update = False
-            self.on_run_imgtrans(pages_to_process=dialog.selected_pages())
+                preserve_style = dialog.render_without_text_style_update.isChecked()
+            elif result == RunPipelineDialog.RUN:
+                selected_pages = dialog.selected_pages()
         finally:
+            for signal, slot in (
+                (self.llm_profile_selection_changed, dialog.refreshLLMSelections),
+                (self.module_manager.module_selection_changed, dialog.setModuleSelection),
+            ):
+                if hasattr(signal, 'disconnect'):
+                    try:
+                        signal.disconnect(slot)
+                    except (TypeError, RuntimeError):
+                        pass
             dialog.deleteLater()
+
+        if result == RunPipelineDialog.CONTINUE:
+            self._run_imgtrans_wo_textstyle_update = False
+            self.on_run_imgtrans(continue_mode=True)
+            return
+        if result == RunPipelineDialog.RENDER:
+            self._run_imgtrans_wo_textstyle_update = preserve_style
+            self.on_run_imgtrans(render_only=True)
+            return
+        if result != RunPipelineDialog.RUN:
+            return
+        self._run_imgtrans_wo_textstyle_update = False
+        self.on_run_imgtrans(pages_to_process=selected_pages)
 
     def _save_before_render(self) -> bool:
         self.st_manager.formatpanel.resolve_text_transform_edits_for_save()
@@ -2299,12 +2418,43 @@ class MainWindow(mainwindow_cls):
         self.canvas.update_saved_undostep()
         return True
 
+    def _save_before_run(self, page_names: List[str]) -> bool:
+        """Commit live edits and keep a copy of the project a run will rewrite."""
+        self.st_manager.formatpanel.resolve_text_transform_edits_for_save()
+        project = self.imgtrans_proj
+        # Page changes during the run must not write old scene items back over
+        # blocks the worker has already replaced, so nothing may stay dirty.
+        if self.canvas.projstate_unsaved:
+            if not self.saveCurrentPage(
+                save_rst_only=not self.canvas.draw_change_unsaved(),
+                save_result=False,
+            ):
+                return shared.HEADLESS
+            self.canvas.setProjSaveState(False)
+            self.canvas.update_saved_undostep()
+            # The worker reads the current page's mask back from disk.
+            if not self.imsave_thread.wait_for_saves(self):
+                return False
+        if not any(project.pages[page_name] for page_name in page_names):
+            return True
+        try:
+            project.backup()
+        except OSError as error:
+            LOGGER.error(f'Failed to back up the project before running: {error}')
+            create_error_dialog(error, self.tr('Failed to save project files.'))
+            # Without anyone to ask, a batch continues as it did before backups.
+            return shared.HEADLESS
+        return True
+
     def on_run_imgtrans(
         self,
         continue_mode: bool = False,
         render_only: bool = False,
         pages_to_process: Optional[List[str]] = None,
     ) -> None:
+        if self.module_manager.pipelineRunning():
+            LOGGER.warning('A pipeline is already running; ignoring the new request.')
+            return
         self.backup_blkstyles.clear()
         self._render_only = render_only
         self._render_global_format = (
@@ -2349,7 +2499,11 @@ class MainWindow(mainwindow_cls):
             if not pipeline_pages:
                 return
             requested_pages = pipeline_pages
-        elif not render_only:
+
+        if not all_disabled and not self._save_before_run(requested_pages):
+            return
+
+        if not continue_mode and not render_only:
             progress_mask = (
                 RunStatus.FIN_ALL
                 if enable_detect
@@ -2363,30 +2517,24 @@ class MainWindow(mainwindow_cls):
             if has_explicit_range:
                 pipeline_pages = requested_pages
 
-        if enable_detect:
-            for page in requested_pages:
-                if not pcfg.module.keep_exist_textlines and not continue_mode:
-                    self.imgtrans_proj.pages[page].clear()
-        else:
+        # Pages still waiting in the queue keep their text: module preparation can
+        # fail and a run can be stopped. The worker resets each page on its turn.
+        if not enable_detect:
             if all_disabled:
                 if not self._save_before_render():
                     self._render_only = False
                     self._render_global_format = None
                     return
-            else:
-                self.st_manager.updateTextBlkList()
             for page_name in requested_pages:
                 blklist = self.imgtrans_proj.pages[page_name]
                 ffmt_list = []
                 self.backup_blkstyles.append(ffmt_list)
                 for textblk in blklist:
                     ffmt_list.append(textblk.fontformat.deepcopy())
-                    if enable_ocr:
-                        textblk.text = []
-                        textblk.set_font_colors((0, 0, 0), (0, 0, 0))
-                    if enable_translate or (all_disabled and not self._run_imgtrans_wo_textstyle_update) or enable_ocr:
-                        textblk.rich_text = ''
-                    textblk.vertical = textblk.src_is_vertical
+                    if all_disabled:
+                        if not self._run_imgtrans_wo_textstyle_update:
+                            textblk.rich_text = ''
+                        textblk.vertical = textblk.src_is_vertical
 
         self.module_manager.runImgtransPipeline(
             pipeline_pages,
@@ -2427,7 +2575,7 @@ class MainWindow(mainwindow_cls):
             if suffix == '':
                 savep = savep + '.json'
             else:
-                savep = savep.replace(suffix, '.json')
+                savep = str(Path(savep).with_suffix('.json'))
         oldp = pcfg.text_styles_path
         try:
             pcfg.text_styles_path = savep
@@ -2467,8 +2615,12 @@ class MainWindow(mainwindow_cls):
     def on_import_trans_txt(self):
         try:
             selected_file = ''
-            dialog = QFileDialog()
-            selected_file = str(dialog.getOpenFileUrl(self.parent(), self.tr('Import *.md/*.txt'), filter="*.txt *.md *.TXT *.MD")[0].toLocalFile())
+            selected_url, _ = QFileDialog.getOpenFileUrl(
+                self.parent(),
+                self.tr('Import *.md/*.txt'),
+                filter="*.txt *.md *.TXT *.MD",
+            )
+            selected_file = str(selected_url.toLocalFile())
             if not osp.exists(selected_file):
                 return
 
@@ -2508,13 +2660,14 @@ class MainWindow(mainwindow_cls):
 
     def on_reveal_file(self):
         current_img_path = self.imgtrans_proj.current_img_path()
+        if not current_img_path:
+            return
         if sys.platform == 'win32':
-            # qprocess seems to fuck up with "\""
-            p = "\""+str(Path(current_img_path))+"\""
-            subprocess.Popen("explorer.exe /select,"+p, shell=True)
+            safe_path = str(Path(current_img_path)).replace('"', '')
+            # Pass string directly with shell=False so CreateProcess preserves /select,"path" without cmd.exe parsing.
+            subprocess.Popen(f'explorer.exe /select,"{safe_path}"', shell=False)
         elif sys.platform == 'darwin':
-            p = "\""+current_img_path+"\""
-            subprocess.Popen("open -R "+p, shell=True)
+            subprocess.Popen(['open', '-R', current_img_path], shell=False)
 
     def on_set_gsearch_widget(self) -> None:
         setup = self.leftBar.globalSearchChecker.isChecked()
@@ -2527,7 +2680,10 @@ class MainWindow(mainwindow_cls):
     def on_fin_export_doc(self):
         msg = QMessageBox()
         msg.setText(self.tr('Export to ') + self.imgtrans_proj.doc_path())
-        msg.exec_()
+        try:
+            msg.exec_()
+        finally:
+            msg.deleteLater()
 
     def on_fin_import_doc(self):
         self.st_manager.updateSceneTextitems()
@@ -2597,8 +2753,8 @@ class MainWindow(mainwindow_cls):
 
     def run_next_dir(self):
         if len(self.exec_dirs) == 0:
-            while self.imsave_thread.isRunning():
-                time.sleep(0.1)
+            if self.imsave_thread.isRunning():
+                self.imsave_thread.wait()
             LOGGER.info(f'finished translating all dirs, please enter next dirs to translate (separated by comma). enter "exit" to quit app.')
             new_exec_dirs = input()
             if new_exec_dirs.strip().lower() == 'exit':
@@ -2667,6 +2823,7 @@ class MainWindow(mainwindow_cls):
                 self.focus_llm_profile(profile_id, expand_details=False)
         finally:
             shared.showed_exception.discard(exception_type)
+            msg.deleteLater()
 
     def on_show_llm_model_dialog(self, profile_id: str, profile_name: str, target: str):
         if isinstance(target, bool):
@@ -2722,6 +2879,7 @@ class MainWindow(mainwindow_cls):
                 )
         finally:
             shared.showed_exception.discard(exception_type)
+            msg.deleteLater()
 
     def on_show_llm_base_url_dialog(self, profile_id: str, profile_name: str, target: str):
         target = target if target in {'base_url', 'image_base_url'} else 'base_url'
@@ -2767,6 +2925,7 @@ class MainWindow(mainwindow_cls):
                 )
         finally:
             shared.showed_exception.discard(exception_type)
+            msg.deleteLater()
 
     def setupRegisterWidget(self):
         self.titleBar.viewMenu.addSeparator()

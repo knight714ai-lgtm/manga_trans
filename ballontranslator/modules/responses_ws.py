@@ -10,6 +10,7 @@ import time
 from typing import Any, Awaitable, Callable, Coroutine, Dict, List, Optional, Tuple, TYPE_CHECKING
 
 from .exceptions import LLMRequestStopped
+from .http_proxy import normalize_proxy_url
 from ballontranslator.utils.logger import logger as LOGGER
 
 if TYPE_CHECKING:
@@ -195,7 +196,7 @@ class ResponsesWebSocket:
                 if self._socket is None:
                     connection = connect(
                         self.url.replace('https://', 'wss://', 1).replace('http://', 'ws://', 1),
-                        additional_headers=await headers(), proxy=self.proxy or True,
+                        additional_headers=await headers(), proxy=normalize_proxy_url(self.proxy) or True,
                         open_timeout=15.0, close_timeout=1.0, ping_interval=None, max_size=None,
                     )
                     # Preserve HTTPX's fixed-endpoint policy for auth and routing headers.

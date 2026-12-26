@@ -368,14 +368,12 @@ class BaseTranslator(BaseModule):
         return self.valid_lang_list
         
     def delay(self) -> float:
-        if 'delay' in self.params:
-            delay = self.params['delay']
-            if delay:
-                try:
-                    return float(delay)
-                except:
-                    pass
-        return 0.
+        if self.params is None or 'delay' not in self.params:
+            return 0.
+        try:
+            return max(0., float(self.get_param_value('delay') or 0.))
+        except (TypeError, ValueError):
+            return 0.
 
 @register_translator('Copy Source')
 class TransSource(BaseTranslator):

@@ -1,6 +1,7 @@
 import numpy as np
 import os
 import os.path as osp
+import tempfile
 import threading
 import traceback
 from typing import Optional
@@ -106,6 +107,9 @@ class ImgSaveThread(ThreadBase):
         save_params: dict = None,
         keep_alpha: bool = False,
     ) -> None:
+        # QPixmap is GUI-thread-only; convert to thread-safe QImage before queuing.
+        if isinstance(img, QPixmap):
+            img = img.toImage()
         need_start = False
         with self._queue_lock:
             self.im_save_list.append((save_path, img, pagename_in_proj, save_params, keep_alpha))
@@ -217,10 +221,14 @@ class ImportDocThread(ImgTransProjFileIOThread):
         self.doc_path = None
     
     def importDoc(self, proj: ProjImgTrans):
-        dialog = QFileDialog()
-        dialog.setDefaultSuffix('.docx')
-        url = QUrl(proj.directory)
-        doc_path = dialog.getOpenFileUrl(self.parent(), self.tr('Import *.docx'), directory=url, filter="Microsoft Word Documents (*.doc *.docx)")[0].toLocalFile()
+        url = QUrl.fromLocalFile(proj.directory) if proj.directory else QUrl()
+        doc_url, _ = QFileDialog.getOpenFileUrl(
+            self.parent(),
+            self.tr('Import *.docx'),
+            directory=url,
+            filter="Microsoft Word Documents (*.doc *.docx)",
+        )
+        doc_path = doc_url.toLocalFile()
         if osp.exists(doc_path) and self.job is None:
             self.proj = proj
             self.job = self._import_doc
@@ -370,13 +378,22 @@ class MergeThread(ThreadBase):
         
         # 一次性原子写入JSON文件
         if modified and not self.stop_requested:
-            tmp_save_tgt = self.json_path + '.tmp'
+            json_dir = osp.dirname(self.json_path)
+            tmp_save_tgt: Optional[str] = None
             try:
-                with open(tmp_save_tgt, 'w', encoding='utf-8') as f:
+                fd, tmp_save_tgt = tempfile.mkstemp(
+                    dir=json_dir or '.',
+                    prefix=osp.basename(self.json_path) + '.',
+                    suffix='.tmp',
+                )
+                with os.fdopen(fd, 'w', encoding='utf-8') as f:
                     json.dump(data, f, indent=2, ensure_ascii=False)
+                    f.flush()
+                    os.fsync(f.fileno())
                 os.replace(tmp_save_tgt, self.json_path)
+                tmp_save_tgt = None
             except Exception as e:
-                if osp.exists(tmp_save_tgt):
+                if tmp_save_tgt and osp.exists(tmp_save_tgt):
                     try:
                         os.remove(tmp_save_tgt)
                     except OSError as remove_err:

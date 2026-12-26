@@ -6,7 +6,7 @@ from unittest import mock
 import httpx
 
 from ballontranslator.modules.context.errors import (
-    is_daily_quota_exhausted,
+    is_quota_exhausted,
     provider_retry_delay,
 )
 from ballontranslator.modules.exceptions import (
@@ -403,7 +403,7 @@ class LLMChatRequesterTest(unittest.TestCase):
             ),
         ))
         self.assertEqual(provider_retry_delay(gemini_err), 43.0)
-        self.assertFalse(is_daily_quota_exhausted(gemini_err))
+        self.assertFalse(is_quota_exhausted(gemini_err))
 
         header_err = SimpleNamespace(
             status_code=429,
@@ -455,7 +455,7 @@ class LLMChatRequesterTest(unittest.TestCase):
             }],
             response=SimpleNamespace(status_code=429, headers={}, json=lambda: {}, text=''),
         )
-        self.assertTrue(is_daily_quota_exhausted(daily_err))
+        self.assertTrue(is_quota_exhausted(daily_err))
 
     def test_handle_retry_error_policy_for_429_403_404_and_quota(self):
         err_429 = LLMChatRequestError(SimpleNamespace(
@@ -537,7 +537,7 @@ class LLMChatRequesterTest(unittest.TestCase):
             waits.append(seconds)
             clock[0] += seconds
 
-        with mock.patch('ballontranslator.modules.llm_chat.time.time', side_effect=fake_time), \
+        with mock.patch('ballontranslator.modules.llm_chat.time.monotonic', side_effect=fake_time), \
                 mock.patch.object(self.requester, '_wait', side_effect=fake_wait):
             self.requester._respect_delay()  # t=100
             clock[0] = 130.0
@@ -548,6 +548,42 @@ class LLMChatRequesterTest(unittest.TestCase):
             self.requester._respect_delay()  # t=221 -> >60s passed since 130 & 160, no wait
 
         self.assertEqual(waits, [20.0])
+
+    def test_shared_throttle_coordinates_across_requesters_on_same_profile(self):
+        second = RequesterHarness()
+        self.requester.values['max requests per minute'] = 2
+        second.values['max requests per minute'] = 2
+        clock = [50.0]
+        waits = []
+
+        def fake_monotonic():
+            return clock[0]
+
+        def make_wait(req):
+            def _wait(seconds):
+                waits.append((req, seconds))
+                clock[0] += seconds
+            return _wait
+
+        key = self.requester._throttle_key_for_profile(self.profile)
+        from ballontranslator.modules import llm_chat
+        with mock.patch.dict(llm_chat._CHAT_THROTTLES, {}, clear=True), \
+                mock.patch('ballontranslator.modules.llm_chat.time.monotonic', side_effect=fake_monotonic), \
+                mock.patch.object(self.requester, '_wait', side_effect=make_wait('first')), \
+                mock.patch.object(second, '_wait', side_effect=make_wait('second')):
+            self.requester._throttle_context.key = key
+            second._throttle_context.key = key
+            try:
+                self.requester._respect_delay()  # t=50
+                clock[0] = 70.0
+                second._respect_delay()  # t=70 (shared bucket now has 2 requests)
+                clock[0] = 80.0
+                second._respect_delay()  # t=80 -> must wait 30s until t=110
+            finally:
+                self.requester._throttle_context.key = None
+                second._throttle_context.key = None
+
+        self.assertEqual(waits, [('second', 30.0)])
 
 
 if __name__ == '__main__':

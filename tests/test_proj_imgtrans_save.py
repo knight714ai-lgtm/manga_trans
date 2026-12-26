@@ -74,6 +74,52 @@ class ProjImgTransSaveTests(unittest.TestCase):
             with open(proj.proj_path, 'r', encoding='utf-8') as f:
                 self.assertIn('updated', f.read())
 
+    def test_save_with_backup_preserves_main_project_on_replace_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            proj = self._project(tmpdir)
+            proj.save()
+            with open(proj.proj_path, 'r', encoding='utf-8') as f:
+                original_json = f.read()
+
+            proj.pages['001.png'][0].translation = 'new-version'
+            real_replace = os.replace
+
+            def fail_final_replace(src: str, dst: str) -> None:
+                if dst == proj.proj_path:
+                    raise PermissionError('locked target')
+                real_replace(src, dst)
+
+            with patch('ballontranslator.utils.proj_imgtrans.os.replace', side_effect=fail_final_replace):
+                with self.assertRaises(RuntimeError):
+                    proj.save(keep_exist_as_backup=True)
+
+            self.assertTrue(os.path.exists(proj.proj_path))
+            with open(proj.proj_path, 'r', encoding='utf-8') as f:
+                self.assertEqual(f.read(), original_json)
+            self.assertTrue(os.path.exists(proj.proj_path + '.backup'))
+
+    def test_load_from_json_without_prior_project_and_malformed_image_info(self) -> None:
+        from ballontranslator.utils.proj_imgtrans import ProjectLoadFailureException
+
+        proj = ProjImgTrans()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bad_json = os.path.join(tmpdir, 'bad.json')
+            with open(bad_json, 'w', encoding='utf-8') as f:
+                f.write('{broken')
+            with self.assertRaises(ProjectLoadFailureException):
+                proj.load_from_json(bad_json)
+
+            img_path = os.path.join(tmpdir, '001.png')
+            from PIL import Image
+            import numpy as np
+            Image.fromarray(np.zeros((4, 4, 3), dtype=np.uint8)).save(img_path)
+
+            proj.directory = tmpdir
+            proj.new_pages = ['stale.png']
+            proj.load_from_dict({'pages': {}, 'image_info': 'not-a-dict'})
+            self.assertNotIn('stale.png', proj.new_pages)
+            self.assertIsInstance(proj._image_info['001.png'], dict)
+
 
 if __name__ == '__main__':
     unittest.main()

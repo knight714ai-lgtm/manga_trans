@@ -10,7 +10,7 @@ from qtpy.QtWidgets import (
     QDialog, QAbstractItemView, QButtonGroup, QRadioButton,
     QFrame,
 )
-from qtpy.QtCore import Qt, Signal, QSize, QItemSelection, QTimer
+from qtpy.QtCore import Qt, Signal, QSize, QItemSelection, QSignalBlocker, QTimer
 from qtpy.QtGui import QStandardItem, QStandardItemModel, QMouseEvent, QFont, QIntValidator, QValidator, QFocusEvent
 
 from .custom_widget import ConfigComboBox, NoBorderPushBtn, ScrollBar, Widget
@@ -544,6 +544,10 @@ class ConfigContent(QStackedWidget):
         self.config_block_list: List[ConfigBlock] = []
         self.setContentsMargins(0, 0, 0, 0)
         self.section_index = {}
+        self._pending_scroll_target = None
+        self._scroll_timer = QTimer(self)
+        self._scroll_timer.setSingleShot(True)
+        self._scroll_timer.timeout.connect(self._on_scroll_timer_timeout)
 
     def addConfigBlock(self, block: ConfigBlock, section_key: str):
         scroll_area = QScrollArea()
@@ -574,18 +578,28 @@ class ConfigContent(QStackedWidget):
         if index is not None:
             self.setCurrentIndex(index)
 
+    def _on_scroll_timer_timeout(self) -> None:
+        target = self._pending_scroll_target
+        self._pending_scroll_target = None
+        if target is None:
+            return
+        scroll_area, widget = target
+        try:
+            scroll_content = scroll_area.widget()
+            if scroll_content is None:
+                return
+            top = widget.mapTo(scroll_content, widget.rect().topLeft()).y()
+            scroll_area.verticalScrollBar().setValue(max(0, top - 12))
+        except RuntimeError:
+            pass
+
     def scrollWidgetToTop(self, section_key: str, widget: QWidget):
         index = self.section_index.get(section_key)
         if index is None:
             return
         scroll_area = self.widget(index)
-
-        def scroll_to_widget():
-            scroll_content = scroll_area.widget()
-            top = widget.mapTo(scroll_content, widget.rect().topLeft()).y()
-            scroll_area.verticalScrollBar().setValue(max(0, top - 12))
-
-        QTimer.singleShot(0, scroll_to_widget)
+        self._pending_scroll_target = (scroll_area, widget)
+        self._scroll_timer.start(0)
 
     def wheelEvent(self, event) -> None:
         widget = self.currentWidget()
@@ -710,6 +724,7 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
         # Establish the owned top-level type before frameless initialization.
         super().__init__(parent, window_type.Dialog)
         self.font_exclude_dialog: Optional[FontExcludeDialog] = None
+        self.active_download_thread: Optional[DictDownloadThread] = None
         self.setObjectName("ConfigPanel")
         # QNSWindow composites a transparent outer inset as an opaque black band.
         opaque_frame = ON_WINDOWS or ON_MACOS
@@ -1505,14 +1520,14 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
             manager = SpellCheckManager.get_instance()
             if not manager.is_available():
                 # Uncheck immediately to prevent UI state drift while prompting
-                self.spellcheck_checker.blockSignals(True)
+                blocker = QSignalBlocker(self.spellcheck_checker)
                 self.spellcheck_checker.setChecked(False)
-                self.spellcheck_checker.blockSignals(False)
+                del blocker
 
                 if manager.install_pyspellchecker(self):
-                    self.spellcheck_checker.blockSignals(True)
+                    blocker = QSignalBlocker(self.spellcheck_checker)
                     self.spellcheck_checker.setChecked(True)
-                    self.spellcheck_checker.blockSignals(False)
+                    del blocker
                     enabled = True
                 else:
                     return
@@ -1555,9 +1570,9 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
         if item.checkState() == Qt.CheckState.Checked:
             if not os.path.exists(save_path):
                 # Uncheck immediately so it doesn't look enabled while downloading
-                self.repo_dicts_list.blockSignals(True)
+                blocker = QSignalBlocker(self.repo_dicts_list)
                 item.setCheckState(Qt.CheckState.Unchecked)
-                self.repo_dicts_list.blockSignals(False)
+                del blocker
                 
                 # Start async download
                 self.download_repo_dict_async(item, url, filename)
@@ -1566,7 +1581,7 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
         self.save_repo_dicts_config()
 
     def save_repo_dicts_config(self):
-        self.repo_dicts_list.blockSignals(True)
+        blocker = QSignalBlocker(self.repo_dicts_list)
         try:
             enabled_files = []
             for idx in range(self.repo_dicts_list.count()):
@@ -1579,50 +1594,82 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
             SpellCheckManager.get_instance().notify_config_changed()
             self.save_config.emit()
         finally:
-            self.repo_dicts_list.blockSignals(False)
+            del blocker
 
-    def download_repo_dict_async(self, item, url, filename):
-        save_path = os.path.join(PROGRAM_PATH, 'data', 'dictionaries', filename)
+    def _on_dict_download_progress(self, downloaded: int, total: int) -> None:
+        progress = getattr(self, '_active_download_dialog', None)
+        if progress is not None and total > 0:
+            progress.setValue(int(downloaded * 100 / total))
 
-        progress = QProgressDialog(self.tr("Downloading dictionary..."), self.tr("Cancel"), 0, 100, self)
-        progress.setWindowModality(Qt.WindowModality.WindowModal)
-
-        thread = DictDownloadThread(url, save_path)
-
-        def on_progress(downloaded, total):
-            if total > 0:
-                percent = int(downloaded * 100 / total)
-                progress.setValue(percent)
-
-        def on_finished(success, err):
+    def _on_dict_download_finished(self, success: bool, err: str) -> None:
+        progress = getattr(self, '_active_download_dialog', None)
+        if progress is not None:
             progress.close()
+        state = getattr(self, '_active_download_state', None)
+        self._active_download_state = None
+        self.active_download_thread = None
+        if state is None:
+            return
+        thread, item, filename = state
+        try:
             if success:
                 LOGGER.info(f"download_repo_dict_async: successful download of {filename}")
-                self.repo_dicts_list.blockSignals(True)
+                blocker = QSignalBlocker(self.repo_dicts_list)
                 try:
                     item.setCheckState(Qt.CheckState.Checked)
-                    # Remove " (Installed local)" if it exists, then append it
                     clean_text = item.text().replace(self.tr(" - Installed"), "")
                     item.setText(clean_text + self.tr(" - Installed"))
                 finally:
-                    self.repo_dicts_list.blockSignals(False)
-                
+                    del blocker
                 self.save_repo_dicts_config()
-                
                 QMessageBox.information(self, self.tr("Download Complete"), self.tr("Dictionary downloaded successfully!"))
             else:
                 LOGGER.warning(f"download_repo_dict_async: download failed for {filename}: {err}")
                 if "cancelled" not in err.lower():
                     QMessageBox.warning(self, self.tr("Download Failed"), self.tr("Failed to download dictionary: ") + err)
+        finally:
+            for signal, slot in (
+                (thread.progress, self._on_dict_download_progress),
+                (thread.download_finished, self._on_dict_download_finished),
+            ):
+                try:
+                    signal.disconnect(slot)
+                except (TypeError, RuntimeError):
+                    pass
 
-        thread.progress.connect(on_progress)
-        thread.finished.connect(on_finished)
+    def stop_dict_download(self) -> None:
+        """Cancel a running dictionary download before the panel is destroyed."""
+        thread = self.active_download_thread
+        if thread is not None:
+            thread.cancel()
+            thread.wait()
+
+    def download_repo_dict_async(self, item, url, filename):
+        if self.active_download_thread is not None:
+            LOGGER.warning('Dictionary download already in progress.')
+            return
+        save_path = os.path.join(PROGRAM_PATH, 'data', 'dictionaries', filename)
+
+        progress = QProgressDialog(self.tr("Downloading dictionary..."), self.tr("Cancel"), 0, 100, self)
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+
+        # The parent keeps the thread alive until its deferred deletion.
+        thread = DictDownloadThread(url, save_path, self)
+        self._active_download_dialog = progress
+        self._active_download_state = (thread, item, filename)
+        self.active_download_thread = thread
+
+        thread.progress.connect(self._on_dict_download_progress)
+        thread.download_finished.connect(self._on_dict_download_finished)
+        thread.finished.connect(thread.deleteLater)
         progress.canceled.connect(thread.cancel)
 
-        self.active_download_thread = thread
         thread.start()
-        progress.exec_()
-        thread.wait()
+        try:
+            progress.exec_()
+        finally:
+            self._active_download_dialog = None
+            progress.deleteLater()
 
     def add_external_dictionary(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -1834,7 +1881,17 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
         )
 
     def setupConfig(self):
-        self.blockSignals(True)
+        blockers = [
+            QSignalBlocker(w)
+            for w in (
+                self.open_on_startup_checker,
+                self.check_update_on_startup_checker,
+                self.repo_dicts_list,
+                self.spellcheck_checker,
+                self.spellcheck_on_source_checker,
+                self.spellcheck_distance_spin,
+            )
+        ]
 
         if pcfg.open_recent_on_startup:
             self.open_on_startup_checker.setChecked(True)
@@ -1844,7 +1901,6 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
         active_repos = pcfg.spellcheck_repo_dicts.split(',')
         active_repos = [x.strip() for x in active_repos if x.strip()]
         
-        self.repo_dicts_list.blockSignals(True)
         self.repo_dicts_list.clear()
         
         for lang_name, url in self.dictionary_urls.items():
@@ -1864,7 +1920,6 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
                 item.setCheckState(Qt.CheckState.Checked)
             else:
                 item.setCheckState(Qt.CheckState.Unchecked)
-        self.repo_dicts_list.blockSignals(False)
 
         # Synchronize config to remove any manually deleted dictionaries
         enabled_files = []
@@ -1883,11 +1938,9 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
             if p:
                 self.external_dicts_list.addItem(p)
 
-        self.spellcheck_checker.blockSignals(True)
         if pcfg.spellcheck_enabled and not SpellCheckManager.get_instance().is_available():
             pcfg.spellcheck_enabled = False
         self.spellcheck_checker.setChecked(pcfg.spellcheck_enabled)
-        self.spellcheck_checker.blockSignals(False)
         self.spellcheck_on_source_checker.setChecked(getattr(pcfg, 'spellcheck_on_source_enabled', False))
         self.spellcheck_on_source_checker.setEnabled(pcfg.spellcheck_enabled)
         self.spellcheck_distance_spin.setValue(getattr(pcfg, 'spellcheck_distance', 1))
@@ -1945,5 +1998,4 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
             self.font_backend_restart_button.setVisible(
                 self.font_backend_combobox.currentData() != self._active_font_backend
             )
-
-        self.blockSignals(False)
+        del blockers

@@ -1285,6 +1285,9 @@ class DrawingPanel(Widget):
 
     def on_finish_erasing(self, stroke_item: StrokeImgItem):
         stroke_item.finishPainting()
+        if not self.canvas.imgtrans_proj.img_valid:
+            self.canvas.removeItem(stroke_item)
+            return
         # inpainted-erasing logic is essentially the same as inpainting
         if self.currentTool == self.inpaintTool:
             rect, mask, _ = stroke_item.clip(mask_only=True)
@@ -1491,8 +1494,8 @@ class DrawingPanel(Widget):
 
             xyxy = [rect.x(), rect.y(), rect.x() + rect.width(), rect.y() + rect.height()]
             xyxy = np.array(xyxy)
-            xyxy[[0, 2]] = np.clip(xyxy[[0, 2]], 0, im_w - 1)
-            xyxy[[1, 3]] = np.clip(xyxy[[1, 3]], 0, im_h - 1)
+            xyxy[[0, 2]] = np.clip(xyxy[[0, 2]], 0, im_w)
+            xyxy[[1, 3]] = np.clip(xyxy[[1, 3]], 0, im_h)
             x1, y1, x2, y2 = xyxy.astype(np.int64)
             if y2 - y1 < 2 or x2 - x1 < 2:
                 self.canvas.image_edit_mode = ImageEditMode.RectTool

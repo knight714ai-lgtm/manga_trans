@@ -346,6 +346,8 @@ class PaddleOCRv6ONNX(OCRBase):
                 "  Falling back to CPU for this session."
             )
             _device = 'cpu'
+            _use_cuda = False
+        self._uniform_batches = _use_cuda
         if _use_coreml and "CoreMLExecutionProvider" not in _providers:
             self.logger.warning(
                 "MPS device selected but onnxruntime CoreML provider not found.\n"
@@ -384,9 +386,9 @@ class PaddleOCRv6ONNX(OCRBase):
         #    destroying the cache across calls.
         #
         #    Two-part fix:
-        #      a) Force ``resize_norm_img`` to *always* pad to
-        #         ``rec_image_shape`` width (320) — wide crops get clamped,
-        #         which is fine because the model was trained at this width.
+        #      a) Pad ``resize_norm_img`` output to a multiple of the
+        #         ``rec_image_shape`` width (320), so only a few shapes
+        #         exist and long lines are never cut off.
         #      b) Pad the last batch to ``rec_batch_num`` entries so the batch
         #         dimension never changes either.
         if _use_cuda:
@@ -394,15 +396,15 @@ class PaddleOCRv6ONNX(OCRBase):
 
             def _fixed_resize(img, max_wh_ratio):
                 result = _orig_resize(img, max_wh_ratio)
-                _, _, fixed_w = (3, 48, 320)  # rec_image_shape
+                # Every crop of a batch shares max_wh_ratio and thus this width.
+                fixed_w = max(1, -(-result.shape[2] // 320)) * 320
                 if result.shape[2] != fixed_w:
                     import numpy as _np
 
                     fixed = _np.zeros(
                         (result.shape[0], result.shape[1], fixed_w), dtype=_np.float32
                     )
-                    w = min(result.shape[2], fixed_w)
-                    fixed[:, :, :w] = result[:, :, :w]
+                    fixed[:, :, :result.shape[2]] = result
                     result = fixed
                 return result
 
@@ -416,7 +418,7 @@ class PaddleOCRv6ONNX(OCRBase):
         >>> PaddleOCRv6ONNX._pad_to_batch([], 6)
         []
         """
-        if self.get_param_value("device") != "cuda":
+        if not self._uniform_batches:
             return self.recognizer(img_list)
 
         original_len = len(img_list)

@@ -86,21 +86,32 @@ def provider_error_code(error: Any) -> str:
     return ' '.join(str(value).lower() for value in values if value)
 
 
+_DURATION_UNITS = {'ms': 0.001, 's': 1.0, 'm': 60.0, 'h': 3600.0}
+_DURATION_PART = (
+    r'\d+(?:\.\d+)?\s*'
+    r'(?:ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)(?![a-z])'
+)
+
+
 def _parse_duration_seconds(raw_value: Any) -> Optional[float]:
     if isinstance(raw_value, (int, float)) and not isinstance(raw_value, bool):
         seconds = float(raw_value)
         return seconds if math.isfinite(seconds) and seconds >= 0 else None
     if not isinstance(raw_value, str):
         return None
-    match = re.match(r'^\s*(\d+(?:\.\d+)?)\s*(ms|seconds?|secs?|s|minutes?|mins?|min)?\s*$', raw_value, re.IGNORECASE)
-    if match is None:
+    text = raw_value.strip().lower()
+    if re.fullmatch(r'\d+(?:\.\d+)?', text):
+        value = float(text)
+    elif re.fullmatch(rf'(?:{_DURATION_PART}\s*)+', text):
+        # Providers also write compound values such as "6m0s".
+        value = sum(
+            float(number) * _DURATION_UNITS[unit if unit == 'ms' else unit[0]]
+            for number, unit in re.findall(
+                r'(\d+(?:\.\d+)?)\s*([a-z]+)', text
+            )
+        )
+    else:
         return None
-    value = float(match.group(1))
-    unit = (match.group(2) or 's').lower()
-    if unit == 'ms':
-        value /= 1000.0
-    elif unit.startswith('min'):
-        value *= 60.0
     return value if math.isfinite(value) and value >= 0 else None
 
 
@@ -124,10 +135,12 @@ def provider_retry_delay(error: Any) -> Optional[float]:
 
     Checks HTTP ``retry-after`` / ``retry-after-ms`` headers, Google RPC
     ``RetryInfo.retryDelay`` entries in dict or list-wrapped error bodies, and
-    ``retry in Xs`` phrases in the error message.
+    ``retry in Xs`` / ``try again in 6m0s`` phrases in the error message.
 
     >>> provider_retry_delay(RuntimeError('Please retry in 43.164290187s.'))
     43.164290187
+    >>> provider_retry_delay(RuntimeError('Please try again in 6m0s.'))
+    360.0
     >>> provider_retry_delay(RuntimeError('transient network glitch')) is None
     True
     """
@@ -170,26 +183,29 @@ def provider_retry_delay(error: Any) -> Optional[float]:
 
     for text in (provider_error_message(error), str(error)):
         match = re.search(
-            r'\b(?:please\s+)?retry\s+in\s+(\d+(?:\.\d+)?)\s*(ms|seconds?|secs?|s|minutes?|mins?|min)\b',
+            rf'\b(?:retry|try\s+again)\s+in\s+((?:{_DURATION_PART}\s*)+)',
             text,
             re.IGNORECASE,
         )
         if match is not None:
-            parsed = _parse_duration_seconds(f'{match.group(1)}{match.group(2)}')
+            parsed = _parse_duration_seconds(match.group(1))
             if parsed is not None:
                 return parsed
     return None
 
 
-def is_daily_quota_exhausted(error: Any) -> bool:
-    """Return whether a provider error indicates an exhausted per-day quota.
+def is_quota_exhausted(error: Any) -> bool:
+    """Return whether waiting minutes cannot help: a daily or billing quota is used up.
 
-    >>> is_daily_quota_exhausted(RuntimeError('Exceeded per-day quota for model'))
+    >>> is_quota_exhausted(RuntimeError('Exceeded per-day quota for model'))
     True
-    >>> is_daily_quota_exhausted(RuntimeError('Rate limit: requests per minute'))
+    >>> is_quota_exhausted(RuntimeError('Rate limit: requests per minute'))
     False
     """
     error = _unwrap_provider_error(error)
+    # Match the OpenAI code only: Gemini words per-minute limits the same way.
+    if 'insufficient_quota' in provider_error_code(error).split():
+        return True
     for item in _error_payload_dicts(error):
         details = item.get('details')
         if not isinstance(details, list):

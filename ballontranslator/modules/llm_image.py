@@ -22,6 +22,7 @@ from ballontranslator.modules.exceptions import (
     LLMAuthenticationError,
     LLMBaseURLRequiredError,
     LLMModelRequiredError,
+    LLMQuotaExhaustedError,
     LLMRequestStopped,
     LLMUserActionRequiredError,
 )
@@ -30,6 +31,7 @@ from ballontranslator.utils.llm_profiles import (
 )
 from ballontranslator.utils.logger import logger as LOGGER
 from . import image_generation
+from .http_proxy import create_http_client
 
 
 @dataclass(frozen=True)
@@ -264,24 +266,7 @@ class LLMImageRequester:
         return cv2.resize(img, size, interpolation=cv2.INTER_AREA)
 
     def _http_client(self, proxy: str):
-        import httpx  # type: ignore
-
-        client_kwargs = {'timeout': self._request_timeout()}
-        if not proxy:
-            return httpx.Client(**client_kwargs)
-        try:
-            mounts = {
-                'http://': httpx.HTTPTransport(proxy=proxy),
-                'https://': httpx.HTTPTransport(proxy=proxy),
-            }
-            return httpx.Client(mounts=mounts, **client_kwargs)
-        except Exception as error:
-            LOGGER.error(
-                "Failed to initialize proxy '%s': %s. Proceeding without proxy.",
-                proxy,
-                error,
-            )
-            return httpx.Client(**client_kwargs)
+        return create_http_client(proxy, timeout=self._request_timeout())
 
     @staticmethod
     def _api_key_for_profile(profile: LLMProfile) -> str:
@@ -677,11 +662,44 @@ class LLMImageRequester:
                                else str(getattr(response, 'text', ''))) if data is None and not incomplete_body else ''
                 message = message or f'Image service returned an error (HTTP {status}).'
                 message = self._diagnostic_text(message, secrets)
-                if status == 403 or (assisted and status < 500 and status not in (408, 429)):
+                if status in (403, 404) or (assisted and status < 500 and status not in (408, 429)):
                     raise LLMUserActionRequiredError(
                         f'Image service rejected this request (HTTP {status}): {message} '
                         'Check the selected model, endpoint, and account access.'
                     )
+                if status == 429:
+                    from .context.errors import (
+                        is_quota_exhausted,
+                        provider_retry_delay,
+                    )
+                    quota_payload = error_data if isinstance(error_data, dict) else {}
+                    synthetic_err = type(
+                        '_SyntheticHTTP429',
+                        (),
+                        {
+                            'status_code': 429,
+                            'body': quota_payload,
+                            'response': response,
+                        },
+                    )()
+                    if is_quota_exhausted(synthetic_err):
+                        raise LLMQuotaExhaustedError(
+                            profile.id,
+                            profile.name,
+                            model=str(profile.image_model or ''),
+                            reason=message,
+                        )
+                    requested_delay = provider_retry_delay(synthetic_err)
+                    if requested_delay is not None and requested_delay > 300.0:
+                        raise LLMQuotaExhaustedError(
+                            profile.id,
+                            profile.name,
+                            model=str(profile.image_model or ''),
+                            reason=f'provider requested {requested_delay:.1f}s wait',
+                        )
+                    err = RuntimeError(f'Image service returned HTTP {status}: {message}')
+                    err.retry_delay = requested_delay
+                    raise err
                 raise RuntimeError(f'Image service returned HTTP {status}: {message}')
             if assisted:
                 raw = image_generation.decode_responses_image(data)
@@ -1006,6 +1024,27 @@ class LLMImageRequester:
                 raise RuntimeError('LLM image response channel count changed.')
         return np.ascontiguousarray(result)
 
+    def _wait_after_image_failure(
+        self,
+        error: Exception,
+        attempt: int,
+        failure_label: str,
+    ) -> None:
+        retry_timeout = float(self._request_param('retry timeout') or 0)
+        requested_delay = getattr(error, 'retry_delay', None)
+        wait_seconds = (
+            max(retry_timeout, float(requested_delay) + 1.0)
+            if requested_delay is not None
+            else retry_timeout
+        )
+        LOGGER.warning(
+            '%s failed due to %s. Attempt: %s',
+            failure_label,
+            error,
+            attempt,
+        )
+        self._wait(wait_seconds)
+
     def request_image_with_retries(
         self,
         profile: LLMProfile,
@@ -1032,10 +1071,9 @@ class LLMImageRequester:
                     raise RuntimeError(
                         f'LLM image generation failed: {error}'
                     ) from error
-                LOGGER.warning(
-                    'LLM image generation failed due to %s. Attempt: %s',
+                self._wait_after_image_failure(
                     error,
                     attempt + 1,
+                    'LLM image generation',
                 )
-                self._wait(float(self._request_param('retry timeout') or 0))
         raise AssertionError('unreachable image request retry state')

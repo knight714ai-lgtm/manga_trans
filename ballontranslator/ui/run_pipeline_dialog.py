@@ -1343,7 +1343,7 @@ class RunPipelineDialog(QDialog):
         path, _ = QFileDialog.getOpenFileName(
             self,
             self.tr('Select Glossary File'),
-            self.glossary_path_edit.text(),
+            pcfg.module.llm_glossary_path or '',
             self.tr('Glossary Files (*.json *.txt *.tsv)'),
         )
         if path:

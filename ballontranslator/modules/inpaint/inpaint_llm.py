@@ -157,9 +157,8 @@ class LLMInpaint(LLMImageRequester, InpainterBase):
                     raise RuntimeError(
                         f'LLM image cleanup failed: {error}'
                     ) from error
-                self.logger.warning(
-                    'LLM image cleanup failed due to %s. Attempt: %s',
+                self._wait_after_image_failure(
                     error,
                     retry_attempt,
+                    'LLM image cleanup',
                 )
-                self._wait(self.get_param_value('retry timeout'))

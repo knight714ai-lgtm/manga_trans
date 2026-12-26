@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from qtpy.QtCore import QPointF, QRectF, QEvent, QCoreApplication
-from qtpy.QtGui import QFont, QFontMetricsF, QRawFont, QTransform
+from qtpy.QtGui import QFont, QFontDatabase, QFontMetricsF, QRawFont, QTransform
 from qtpy.QtWidgets import QApplication
 
 from ballontranslator.ui.text_engine import layout
@@ -24,6 +24,8 @@ class FontMetricsFallbackTest(unittest.TestCase):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     def test_supported_reference_keeps_tight_ink(self) -> None:
+        if 'DejaVu Sans' not in QFontDatabase.families():
+            self.skipTest('DejaVu Sans font is required')
         font = QFont('DejaVu Sans')
         font.setPointSizeF(30)
         metrics = QFontMetricsF(font)
@@ -34,7 +36,12 @@ class FontMetricsFallbackTest(unittest.TestCase):
                 self.assertEqual(bounds, metrics.boundingRect(text))
 
     def test_valid_substitute_glyph_metrics_keep_vertical_spacing(self) -> None:
+        installed = set(QFontDatabase.families())
+        tested = 0
         for family in ('DejaVu Sans', 'Liberation Serif', 'Noto Sans'):
+            if family not in installed:
+                continue
+            tested += 1
             with self.subTest(family=family):
                 font = QFont(family)
                 font.setPointSizeF(30)
@@ -57,6 +64,8 @@ class FontMetricsFallbackTest(unittest.TestCase):
                     )
                 finally:
                     item.deleteLater()
+        if tested == 0:
+            self.skipTest('At least one of DejaVu Sans, Liberation Serif, Noto Sans is required')
 
     def test_empty_ink_uses_bounds_then_line_metrics(self) -> None:
         metrics = Mock()
@@ -119,6 +128,8 @@ class FontMetricsFallbackTest(unittest.TestCase):
                     self.assertEqual((item.toHtml(), item.document().availableUndoSteps()), saved)
                 finally:
                     item.deleteLater()
+        if tested == 0:
+            self.skipTest('At least one of DejaVu Sans, Liberation Serif, Noto Sans is required')
 
 
 if __name__ == '__main__':

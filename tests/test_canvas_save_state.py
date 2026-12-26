@@ -840,7 +840,7 @@ class CanvasSaveStateTests(unittest.TestCase):
                 self.assertTrue(self.canvas.draw_change_unsaved())
                 self.assertTrue(self.canvas.projstate_unsaved)
                 MainWindow.on_run_imgtrans(self.host, render_only=True)
-            project_error.assert_called_once()
+            self.assertEqual(project_error.call_count, 2)
             pipeline.assert_not_called()
             self.assertTrue(self.canvas.draw_change_unsaved())
             np.testing.assert_array_equal(self.project.inpainted_array, expected)
