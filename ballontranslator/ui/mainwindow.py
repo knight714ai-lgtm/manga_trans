@@ -7,7 +7,7 @@ from functools import partial
 import time
 
 from tqdm import tqdm
-from qtpy.QtWidgets import QAction, QFileDialog, QMenu, QHBoxLayout, QVBoxLayout, QApplication, QStackedWidget, QSplitter, QListWidget, QShortcut, QListWidgetItem, QMessageBox, QTextEdit, QPlainTextEdit, QDialog, QWidget, QColorDialog
+from qtpy.QtWidgets import QAction, QFileDialog, QMenu, QHBoxLayout, QVBoxLayout, QApplication, QStackedWidget, QSplitter, QListWidget, QShortcut, QListWidgetItem, QMessageBox, QTextEdit, QPlainTextEdit, QDialog, QWidget, QColorDialog, QToolTip
 from qtpy.QtCore import Qt, QPoint, QSize, QEvent, Signal, QTimer
 from qtpy.QtGui import QContextMenuEvent, QTextCursor, QGuiApplication, QIcon, QCloseEvent, QKeySequence, QPainter, QClipboard, QColor
 
@@ -94,6 +94,7 @@ def _current_custom_colors() -> List[str]:
 class PageListView(QListWidget):
 
     reveal_file = Signal()
+    rerun_page = Signal()
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -112,10 +113,16 @@ class PageListView(QListWidget):
 
     def contextMenuEvent(self, e: QContextMenuEvent):
         menu = QMenu()
+        rerun_act = menu.addAction(self.tr('Re-run This Page'))
+        rerun_act.setEnabled(self.currentItem() is not None)
         reveal_act = menu.addAction(self.tr('Reveal in File Explorer'))
         rst = menu.exec_(e.globalPos())
 
-        if rst == reveal_act:
+        if rst is None:
+            pass
+        elif rst == rerun_act:
+            self.rerun_page.emit()
+        elif rst == reveal_act:
             self.reveal_file.emit()
 
         return super().contextMenuEvent(e)
@@ -282,6 +289,7 @@ class MainWindow(mainwindow_cls):
         self.pageList = PageListView()
         self.pageList.setObjectName('PageListArea')
         self.pageList.reveal_file.connect(self.on_reveal_file)
+        self.pageList.rerun_page.connect(self.on_rerun_page)
         self.pageList.currentItemChanged.connect(self.pageListCurrentItemChanged)
 
         self.leftStackWidget = QStackedWidget(self)
@@ -1076,7 +1084,11 @@ class MainWindow(mainwindow_cls):
             self.canvas.clear_undostack(update_saved_step=True)
             self.canvas.updateCanvas()
             self.st_manager.populateSceneTextitems()
-            self.titleBar.setTitleContent(page_name=self.imgtrans_proj.current_img)
+            page_number = self.imgtrans_proj.pagename2idx(item.text()) + 1
+            self.titleBar.setTitleContent(
+                page_name=self.imgtrans_proj.current_img,
+                page_position=f'{page_number}/{len(self.imgtrans_proj.pages)}',
+            )
             self.module_manager.handle_page_changed()
             self.drawingPanel.handle_page_changed()
             
@@ -1104,6 +1116,8 @@ class MainWindow(mainwindow_cls):
         self.canvas.path_reorder_mode_changed.connect(
             self.titleBar.path_reorder_action.setChecked
         )
+        self.titleBar.original_preview_trigger.connect(self.on_original_preview)
+        self.canvas.original_preview_changed.connect(self.on_original_preview_changed)
         self.titleBar.font_exclusion_trigger.connect(
             self.configPanel.show_font_exclusion_dialog
         )
@@ -1148,6 +1162,16 @@ class MainWindow(mainwindow_cls):
         shortcutDelete = QShortcut(QKeySequence.StandardKey.Delete, self)
         shortcutDelete.activated.connect(self.shortcutDelete)
 
+        # Same modes as Canvas.run_blktrans; the canvas context menu lists the keys.
+        for shortcut_key, mode in (
+            ('Ctrl+Shift+T', -1), ('Ctrl+Shift+O', 0), ('Ctrl+Shift+I', 3),
+        ):
+            shortcut = QShortcut(QKeySequence(shortcut_key), self)
+            shortcut.setProperty('blktrans_mode', mode)
+            shortcut.activated.connect(self.shortcutRunBlktrans)
+        shortcutAutoLayout = QShortcut(QKeySequence('Ctrl+Shift+L'), self)
+        shortcutAutoLayout.activated.connect(self.shortcutAutoLayout)
+
         drawpanel_shortcuts = {'hand': 'H', 'rect': 'R', 'inpaint': 'J', 'pen': 'B'}
         for tool_name, shortcut_key in drawpanel_shortcuts.items():
             shortcut = QShortcut(QKeySequence(shortcut_key), self)
@@ -1170,12 +1194,7 @@ class MainWindow(mainwindow_cls):
             elif isinstance(focus_widget, (SourceTextEdit, TransTextEdit)):
                 self.st_manager.on_switch_textitem(1, current_editing_widget=focus_widget)
             else:
-                index = self.pageList.currentIndex()
-                page_count = self.pageList.count()
-                if index.isValid():
-                    row = index.row()
-                    row = (row + 1) % page_count
-                    self.pageList.setCurrentRow(row)
+                self._turn_page(1)
 
     def shortcutBefore(self):
         sender: QShortcut = self.sender()
@@ -1190,12 +1209,53 @@ class MainWindow(mainwindow_cls):
             elif isinstance(focus_widget, (SourceTextEdit, TransTextEdit)):
                 self.st_manager.on_switch_textitem(-1, current_editing_widget=focus_widget)
             else:
-                index = self.pageList.currentIndex()
-                page_count = self.pageList.count()
-                if index.isValid():
-                    row = index.row()
-                    row = (row - 1 + page_count) % page_count
-                    self.pageList.setCurrentRow(row)
+                self._turn_page(-1)
+
+    def _turn_page(self, step: int) -> None:
+        index = self.pageList.currentIndex()
+        if not index.isValid():
+            return
+        page_count = self.pageList.count()
+        row = index.row() + step
+        self.pageList.setCurrentRow(row % page_count)
+        if page_count > 1 and not 0 <= row < page_count:
+            message = (
+                self.tr('Back to the first page')
+                if step > 0
+                else self.tr('Jumped to the last page')
+            )
+            view = self.canvas.gv
+            QToolTip.showText(
+                view.mapToGlobal(QPoint(view.width() // 2, 0)), message, view,
+            )
+
+    def _can_run_selected_blocks(self) -> bool:
+        return (
+            self.centralStackWidget.currentIndex() == 0
+            and self.canvas.textEditMode()
+            and self.canvas.editing_textblkitem is None
+        )
+
+    def shortcutRunBlktrans(self) -> None:
+        if self._can_run_selected_blocks():
+            self.on_run_blktrans(self.sender().property('blktrans_mode'))
+
+    def shortcutAutoLayout(self) -> None:
+        if self._can_run_selected_blocks():
+            self.canvas.layout_textblks.emit()
+
+    def on_original_preview(self, checked: bool) -> None:
+        self.canvas.set_original_preview(
+            checked and self.centralStackWidget.currentIndex() == 0
+        )
+        # The canvas can refuse, for example while no page is open.
+        self.titleBar.original_preview_action.setChecked(self.canvas.original_preview)
+
+    def on_original_preview_changed(self, active: bool) -> None:
+        self.titleBar.original_preview_action.setChecked(active)
+        self.titleBar.setTitleContent(
+            view_state=self.tr('Original image') if active else ''
+        )
 
     def shortcutTextedit(self):
         if self.centralStackWidget.currentIndex() == 0:
@@ -2381,6 +2441,41 @@ class MainWindow(mainwindow_cls):
             return
         self._run_imgtrans_wo_textstyle_update = False
         self.on_run_imgtrans(pages_to_process=selected_pages)
+
+    def on_rerun_page(self) -> None:
+        page_name = self.imgtrans_proj.current_img
+        if page_name is None or self.module_manager.pipelineRunning():
+            return
+        if self.imgtrans_proj.pages[page_name] and not self._confirm_rerun_page(page_name):
+            return
+        self._run_imgtrans_wo_textstyle_update = False
+        self.on_run_imgtrans(pages_to_process=[page_name])
+
+    def _confirm_rerun_page(self, page_name: str) -> bool:
+        stages = [
+            name
+            for name, enabled in (
+                (self.tr('Text detection'), pcfg.module.enable_detect),
+                (self.tr('OCR'), pcfg.module.enable_ocr),
+                (self.tr('Translation'), pcfg.module.enable_translate),
+                (self.tr('Inpainting'), pcfg.module.enable_inpaint),
+            )
+            if enabled
+        ] or [self.tr('Rendering')]
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Icon.Question)
+        msg.setText(self.tr('Re-run {page}?').format(page=page_name))
+        msg.setInformativeText(
+            self.tr(
+                'Enabled steps: {stages}\nExisting text on this page may be replaced, and this cannot be undone.'
+            ).format(stages=', '.join(stages))
+        )
+        msg.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        msg.setDefaultButton(QMessageBox.StandardButton.No)
+        try:
+            return msg.exec_() == QMessageBox.StandardButton.Yes
+        finally:
+            msg.deleteLater()
 
     def _save_before_render(self) -> bool:
         self.st_manager.formatpanel.resolve_text_transform_edits_for_save()

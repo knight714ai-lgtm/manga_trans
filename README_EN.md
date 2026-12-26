@@ -181,6 +181,9 @@ OCR & Translate Selected Area
 * ```W``` to activate text block creating mode, then drag the mouse on the canvas with the right button clicked to add a new text block. (see the text editing gif)
 * ```P``` to image-editting mode.  
 * In the image editing mode, use the slider on the right bottom to control the original image transparency.
+* ```O``` to switch between the original image and the result. Turning the page or changing modes returns to the result.
+* With text blocks selected: ```Ctrl+Shift+O``` to run OCR, ```Ctrl+Shift+T``` to translate, ```Ctrl+Shift+I``` to inpaint, ```Ctrl+Shift+L``` for auto layout.
+* Right-click a page in the page list to re-run only that page.
 * Disable or enable any automatic modules via titlebar->run, run with all modules disabled will re-letter and re-render all text according to corresponding settings.  
 * Set parameters of automatic modules in the config panel.  
 * ```Ctrl++```/```Ctrl+-``` (Also ```Ctrl+Shift+=```) to resize image.

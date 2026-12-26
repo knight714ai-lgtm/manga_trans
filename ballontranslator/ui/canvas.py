@@ -247,6 +247,7 @@ class Canvas(QGraphicsScene):
     switch_text_item = Signal(int, QKeyEvent)
     path_reorder_finished = Signal(object)
     path_reorder_mode_changed = Signal(bool)
+    original_preview_changed = Signal(bool)
     projective_scale_requested = Signal(object)
     bubble_edit_started = Signal()
 
@@ -332,6 +333,10 @@ class Canvas(QGraphicsScene):
         pen = QPen()
         pen.setColor(Qt.GlobalColor.transparent)
         self.baseLayer.setPen(pen)
+
+        # Review-only state: it must never reach pcfg or exported pixels.
+        self.original_preview = False
+        self._opacity_before_preview = 1.0
 
         self.inpaintLayer = QGraphicsPixmapItem()
         self.inpaintLayer.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
@@ -687,14 +692,20 @@ class Canvas(QGraphicsScene):
         painter = QPainter(pixmap)
         origin = QPoint(0, 0)
 
-        if self.imgtrans_proj.img_valid and pcfg.original_transparency > 0:
-            painter.setOpacity(pcfg.original_transparency)
+        original_opacity = 1.0 if self.original_preview else pcfg.original_transparency
+        if self.imgtrans_proj.img_valid and original_opacity > 0:
+            painter.setOpacity(original_opacity)
             if inpainted_as_base:
                 painter.drawPixmap(origin, ndarray2pixmap(self.imgtrans_proj.img_array))
             else:
                 painter.drawPixmap(origin, pixmap)
 
-        if self.imgtrans_proj.mask_valid and pcfg.mask_transparency > 0 and not self.textEditMode():
+        if (
+            self.imgtrans_proj.mask_valid
+            and pcfg.mask_transparency > 0
+            and not self.textEditMode()
+            and not self.original_preview
+        ):
             painter.setOpacity(pcfg.mask_transparency)
             painter.drawPixmap(origin, ndarray2pixmap(self.imgtrans_proj.mask_array))
 
@@ -707,10 +718,26 @@ class Canvas(QGraphicsScene):
         self.updateLayers()
 
     def setOriginalTransparency(self, transparency: float):
+        self.set_original_preview(False)
         pcfg.original_transparency = transparency
         self.updateLayers()
 
+    def set_original_preview(self, active: bool) -> None:
+        """Show the untouched source page, or return to the edited one."""
+        active = active and self.imgtrans_proj.img_valid
+        if active == self.original_preview:
+            return
+        self.original_preview = active
+        if active:
+            self._opacity_before_preview = self.textLayer.opacity()
+        opacity = 0.0 if active else self._opacity_before_preview
+        self.textLayer.setOpacity(opacity)
+        self.drawingLayer.setOpacity(opacity)
+        self.updateLayers()
+        self.original_preview_changed.emit(active)
+
     def setEditingLayerOpacityBySlider(self, slider_value: int) -> None:
+        self.set_original_preview(False)
         opacity = slider_value / 100
         self.textLayer.setOpacity(opacity)
         self.drawingLayer.setOpacity(opacity)
@@ -1634,6 +1661,7 @@ class Canvas(QGraphicsScene):
 
         self.clearSelection()
         self.setProjSaveState(False)
+        self.set_original_preview(False)
         self.updateLayers()
 
         if self.base_pixmap is not None:
@@ -1677,6 +1705,8 @@ class Canvas(QGraphicsScene):
             self.gv.magic_wand_hover_left.emit()
 
     def setPaintMode(self, painting: bool) -> None:
+        # Edits made while their layers are hidden would go unnoticed.
+        self.set_original_preview(False)
         self.reset_brush_line()
         self.text_move_session.cancel()
         self.cancel_shape_fill()
@@ -1743,14 +1773,18 @@ class Canvas(QGraphicsScene):
 
             format_act = menu.addAction(self.tr("Apply font formatting"))
             layout_act = menu.addAction(self.tr("Auto layout"))
+            layout_act.setShortcut(QKeySequence("Ctrl+Shift+L"))
             angle_act = menu.addAction(self.tr("Reset Angle"))
             squeeze_act = menu.addAction(self.tr("Squeeze"))
             menu.addSeparator()
             translate_act = menu.addAction(self.tr("translate"))
+            translate_act.setShortcut(QKeySequence("Ctrl+Shift+T"))
             ocr_act = menu.addAction(self.tr("OCR"))
+            ocr_act.setShortcut(QKeySequence("Ctrl+Shift+O"))
             ocr_translate_act = menu.addAction(self.tr("OCR and translate"))
             ocr_translate_inpaint_act = menu.addAction(self.tr("OCR, translate and inpaint"))
             inpaint_act = menu.addAction(self.tr("inpaint"))
+            inpaint_act.setShortcut(QKeySequence("Ctrl+Shift+I"))
 
             rst = menu.exec(pos)
             

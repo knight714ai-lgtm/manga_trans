@@ -3258,6 +3258,58 @@ All existing translation results will be cleared!</source>
         <source>Failed to reload merged project.</source>
         <translation>重新載入合併後的項目失敗。</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="1223"/>
+        <source>Back to the first page</source>
+        <translation>已回到第一頁</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="1225"/>
+        <source>Jumped to the last page</source>
+        <translation>已跳到最後一頁</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="1257"/>
+        <source>Original image</source>
+        <translation>原圖</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="2458"/>
+        <source>Text detection</source>
+        <translation>文本檢測</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="2459"/>
+        <source>OCR</source>
+        <translation>文本識別</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="2460"/>
+        <source>Translation</source>
+        <translation>翻譯</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="2461"/>
+        <source>Inpainting</source>
+        <translation>圖像修復</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="2464"/>
+        <source>Rendering</source>
+        <translation>文本渲染</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="2467"/>
+        <source>Re-run {page}?</source>
+        <translation>重新運行 {page}？</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="2469"/>
+        <source>Enabled steps: {stages}
+Existing text on this page may be replaced, and this cannot be undone.</source>
+        <translation>已啟用的步驟：{stages}
+此頁現有的文字可能會被取代，且無法撤銷。</translation>
+    </message>
 </context>
 <context>
     <name>MergeThread</name>
@@ -4682,6 +4734,11 @@ All existing translation results will be cleared!</source>
         <location filename="../../ballontranslator/ui/mainwindow.py" line="114"/>
         <source>Reveal in File Explorer</source>
         <translation>在檔案管理器中顯示</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="116"/>
+        <source>Re-run This Page</source>
+        <translation>重新運行此頁</translation>
     </message>
 </context>
 <context>
@@ -7534,6 +7591,11 @@ Then restart Photoshop. Explorer will now open the source file and destination l
     <message>
         <source>Run without update textstyle</source>
         <translation type="vanished">Run且不覆蓋已有字體樣式</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="360"/>
+        <source>Show Original Image</source>
+        <translation>顯示原圖</translation>
     </message>
 </context>
 <context>

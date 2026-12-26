@@ -298,6 +298,8 @@ class TitleBar(Widget):
         self.normalsize = False
         self.proj_name = ''
         self.page_name = ''
+        self.page_position = ''
+        self.view_state = ''
         self.save_state = ''
         self.setFixedHeight(TITLEBAR_HEIGHT)
         self.setMouseTracking(True)
@@ -355,6 +357,10 @@ class TitleBar(Widget):
         drawBoardAction.setShortcut(QKeySequence('P'))
         texteditAction = QAction(self.tr('Text Editor'), self)
         texteditAction.setShortcut(QKeySequence('T'))
+        self.original_preview_action = QAction(self.tr('Show Original Image'), self)
+        self.original_preview_action.setCheckable(True)
+        self.original_preview_action.setShortcut(QKeySequence('O'))
+        self.original_preview_trigger = self.original_preview_action.triggered
         importTextStyles = QAction(self.tr('Import Text Styles'), self)
         exportTextStyles = QAction(self.tr('Export Text Styles'), self)
         self.darkModeAction = darkModeAction = QAction(self.tr('Dark Mode'), self)
@@ -379,7 +385,7 @@ class TitleBar(Widget):
         viewMenu.addSeparator()
         viewMenu.addActions(module_visibility_actions)
         viewMenu.addSeparator()
-        viewMenu.addActions([drawBoardAction, texteditAction])
+        viewMenu.addActions([drawBoardAction, texteditAction, self.original_preview_action])
         viewMenu.addSeparator()
         viewMenu.addAction(importTextStyles)
         viewMenu.addAction(exportTextStyles)
@@ -565,7 +571,14 @@ class TitleBar(Widget):
         self.mPos = None
         return super().leaveEvent(e)
 
-    def setTitleContent(self, proj_name: str = None, page_name: str = None, save_state: str = None):
+    def setTitleContent(
+        self,
+        proj_name: str = None,
+        page_name: str = None,
+        save_state: str = None,
+        page_position: str = None,
+        view_state: str = None,
+    ) -> None:
         max_proj_len = 50
         max_page_len = 50
         if proj_name is not None:
@@ -578,7 +591,15 @@ class TitleBar(Widget):
             self.page_name = page_name
         if save_state is not None:
             self.save_state = save_state
+        if page_position is not None:
+            self.page_position = page_position
+        if view_state is not None:
+            self.view_state = view_state
         title = self.proj_name + ' - ' + self.page_name
+        if self.page_position != '':
+            title += f' ({self.page_position})'
+        if self.view_state != '':
+            title += ' - ' + self.view_state
         if self.save_state != '':
             title += ' - '  + self.save_state
         self.titleLabel.setText(title)
