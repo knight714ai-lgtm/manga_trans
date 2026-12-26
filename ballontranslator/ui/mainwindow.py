@@ -1529,7 +1529,7 @@ class MainWindow(mainwindow_cls):
         from qtpy.QtWidgets import QMessageBox
         
         if self.imgtrans_proj.is_empty:
-            QMessageBox.warning(self, "警告", "请先打开一个项目")
+            QMessageBox.warning(self, self.tr("警告"), self.tr("请先打开一个项目"))
             return
         
         config = self.merge_dialog.get_config()
@@ -1540,17 +1540,17 @@ class MainWindow(mainwindow_cls):
             
             current_img = self.imgtrans_proj.current_img
             if not current_img:
-                QMessageBox.warning(self, "警告", "没有当前文件")
+                QMessageBox.warning(self, self.tr("警告"), self.tr("没有当前文件"))
                 return
             
             # 直接从内存获取当前页面的文本框
             if current_img not in self.imgtrans_proj.pages:
-                QMessageBox.warning(self, "警告", "当前页面数据不存在")
+                QMessageBox.warning(self, self.tr("警告"), self.tr("当前页面数据不存在"))
                 return
             
             textblocks = self.imgtrans_proj.pages[current_img]
             if not textblocks:
-                QMessageBox.warning(self, "提示", "当前页面没有文本框")
+                QMessageBox.warning(self, self.tr("提示"), self.tr("当前页面没有文本框"))
                 return
             
             # 将 TextBlock 对象转换为字典格式（merger 需要字典）
@@ -1586,17 +1586,26 @@ class MainWindow(mainwindow_cls):
                 self.st_manager.updateSceneTextitems()
                 self.canvas.setProjSaveState(True)
                 final_count = len(final_shapes)
-                QMessageBox.information(self, "成功", f"合并完成: 框数 {initial_count} -> {final_count} (减少了 {initial_count - final_count} 个)")
+                QMessageBox.information(
+                    self,
+                    self.tr("成功"),
+                    self.tr("合并完成: 框数 {before} -> {after} (减少了 {removed} 个)").format(
+                        before=initial_count,
+                        after=final_count,
+                        removed=initial_count - final_count,
+                    ),
+                )
             else:
                 # 提供更详细的提示
-                labels = set(s.get('label', '') for s in initial_shapes)
-                detail_msg = f"未发生任何合并。\n共有 {initial_count} 个文本框。\n标签类型: {', '.join(labels) or '无'}\n\n"
-                detail_msg += "建议：\n"
-                detail_msg += "1. 尝试增大最大间隙值（如 100-200）\n"
-                detail_msg += "2. 降低最小重叠比例（如 50-70%）\n"
-                detail_msg += "3. 取消勾选'启用排除合并的标签'\n"
-                detail_msg += "4. 检查标签是否在黑名单中"
-                QMessageBox.warning(self, "提示", detail_msg)
+                labels = set(s.get('label') or '' for s in initial_shapes)
+                detail_msg = self.tr("未发生任何合并。\n共有 {count} 个文本框。\n标签类型: {labels}").format(
+                    count=initial_count,
+                    labels=', '.join(labels) or self.tr("无"),
+                )
+                detail_msg += "\n\n" + self.tr(
+                    "建议：\n1. 尝试增大最大间隙值（如 100-200）\n2. 降低最小重叠比例（如 50-70%）\n3. 取消勾选'启用排除合并的标签'\n4. 检查标签是否在黑名单中"
+                )
+                QMessageBox.warning(self, self.tr("提示"), detail_msg)
         else:
             # Flush pending edits before merging the on-disk project JSON.
             if self.canvas.projstate_unsaved and not self.saveCurrentPage(save_result=False):
@@ -1607,13 +1616,13 @@ class MainWindow(mainwindow_cls):
             # 对所有文件运行
             img_list = list(self.imgtrans_proj.pages.keys())
             if not img_list:
-                QMessageBox.warning(self, "警告", "项目中没有图片")
+                QMessageBox.warning(self, self.tr("警告"), self.tr("项目中没有图片"))
                 return
             
             # 使用项目的 JSON 文件路径
             json_path = self.imgtrans_proj.proj_path
             if not json_path or not osp.exists(json_path):
-                QMessageBox.warning(self, "警告", f"找不到项目 JSON 文件: {json_path}")
+                QMessageBox.warning(self, self.tr("警告"), self.tr("找不到项目 JSON 文件: {path}").format(path=json_path))
                 return
             
             # 使用后台线程执行合并
@@ -1667,7 +1676,13 @@ class MainWindow(mainwindow_cls):
         
         # 显示结果
         total = success_count + fail_count
-        QMessageBox.information(self, "完成", f"区域合并完成\n成功: {success_count}/{total}\n失败: {fail_count}/{total}")
+        QMessageBox.information(
+            self,
+            self.tr("完成"),
+            self.tr("区域合并完成\n成功: {success}/{total}\n失败: {failed}/{total}").format(
+                success=success_count, failed=fail_count, total=total,
+            ),
+        )
 
     def on_req_update_pagetext(self):
         if self.canvas.text_change_unsaved():

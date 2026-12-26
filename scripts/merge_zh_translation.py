@@ -118,7 +118,7 @@ def merge_catalogs(source_path: Path, target_path: Path, *, dry_run: bool = Fals
     source_catalog = source_path.read_text(encoding='utf-8')
     target_catalog = target_path.read_text(encoding='utf-8')
     source_translations = _source_translations(source_catalog)
-    converter = opencc.OpenCC('s2t')
+    converter = opencc.OpenCC('s2twp')
     changed = 0
 
     def replace_context(match: re.Match[str]) -> str:

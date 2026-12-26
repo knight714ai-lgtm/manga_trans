@@ -254,7 +254,6 @@ class MergeThread(ThreadBase):
     merge_finished = Signal(int, int)  # (成功数, 失败数)
     
     _thread_exception_type = 'MergeThread'
-    _thread_error_msg = '区域合并失败'
     
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -262,7 +261,8 @@ class MergeThread(ThreadBase):
         self.img_list = []
         self.config = None
         self.stop_requested = False
-        self.progress_bar = ProgressMessageBox('区域合并: ', show_stop_btn=True)
+        self._thread_error_msg = self.tr('区域合并失败')
+        self.progress_bar = ProgressMessageBox(self.tr('区域合并: '), show_stop_btn=True)
     
     def runMerge(self, json_path: str, img_list: list, config: dict):
         """启动合并任务"""
@@ -356,7 +356,7 @@ class MergeThread(ThreadBase):
                 else:
                     fail_count += 1
                     # 分析失败原因
-                    labels = set(s.get('label', '') for s in initial_shapes)
+                    labels = set(s.get('label') or '' for s in initial_shapes)
                     reason = f"无可合并的框 (共{initial_count}个框, 标签: {', '.join(labels) or '无'})"
                     failed_images.append((img_name, reason))
                     
