@@ -22,6 +22,7 @@ from ballontranslator.utils.text_effects import (
     with_primary_stroke,
 )
 from ballontranslator.utils import shared
+from ballontranslator.utils.io_utils import IMG_EXT
 from ballontranslator.utils.message import create_error_dialog, create_info_dialog
 from ballontranslator.modules import GET_VALID_TEXTDETECTORS, GET_VALID_INPAINTERS, GET_VALID_TRANSLATORS, GET_VALID_OCR
 from .misc import parse_stylesheet, set_html_family, QKEY
@@ -1802,6 +1803,58 @@ class MainWindow(mainwindow_cls):
             LOGGER.debug('Manually saving...')
             self.saveCurrentPage(update_scene_text=True, save_proj=True, restore_interface=True, save_rst_only=False)
 
+    def _prepare_result_dir(self) -> str:
+        try:
+            return self.imgtrans_proj.prepare_result_dir()
+        except OSError as error:
+            # A missing drive must not lose a finished page.
+            result_dir = self.imgtrans_proj.local_result_dir()
+            os.makedirs(result_dir, exist_ok=True)
+            create_error_dialog(
+                error,
+                self.tr(
+                    'The result folder in Settings cannot be used. '
+                    'Results are saved in the "result" folder of the project instead.'
+                ),
+                'ResultDirUnavailable',
+            )
+            return result_dir
+
+    def _export_unselected_pages(self, selected_pages: List[str]) -> None:
+        """Queue the originals of untouched pages that a run leaves out.
+
+        Text, a cleaned background, or a saved result means the page was worked
+        on, so its original must not stand in for the finished page.
+        """
+        project = self.imgtrans_proj
+        selected = set(selected_pages)
+        pages = [
+            page
+            for page, blocks in project.pages.items()
+            if page not in selected and not blocks
+            and not osp.exists(project.get_inpainted_path(page, get_last_modified=True))
+        ]
+        if not pages:
+            return
+        try:
+            result_dir = self._prepare_result_dir()
+            finished = {
+                osp.normcase(stem)
+                for stem, ext in map(osp.splitext, os.listdir(result_dir))
+                if ext.lower() in IMG_EXT
+            }
+        except OSError as error:
+            LOGGER.error(f'Failed to save the originals of unselected pages: {error}')
+            return
+        for page in pages:
+            if osp.normcase(osp.splitext(page)[0]) in finished:
+                continue
+            self.imsave_thread.saveImg(
+                project.get_result_path(page, result_dir),
+                osp.join(project.directory, page),
+                save_params={'ext': pcfg.imgsave_ext, 'quality': pcfg.imgsave_quality},
+            )
+
     def saveCurrentPage(
         self,
         update_scene_text: bool = True,
@@ -1884,20 +1937,7 @@ class MainWindow(mainwindow_cls):
 
         # Render the final result image properly
         try:
-            try:
-                result_dir = self.imgtrans_proj.prepare_result_dir()
-            except OSError as error:
-                # A missing drive must not lose a finished page.
-                result_dir = self.imgtrans_proj.local_result_dir()
-                os.makedirs(result_dir, exist_ok=True)
-                create_error_dialog(
-                    error,
-                    self.tr(
-                        'The result folder in Settings cannot be used. '
-                        'Results are saved in the "result" folder of the project instead.'
-                    ),
-                    'ResultDirUnavailable',
-                )
+            result_dir = self._prepare_result_dir()
             img = self.canvas.render_result_img()
             imsave_path = self.imgtrans_proj.get_result_path(self.imgtrans_proj.current_img, result_dir)
             self.imsave_thread.saveImg(imsave_path, img, self.imgtrans_proj.current_img, save_params={'ext': pcfg.imgsave_ext, 'quality': pcfg.imgsave_quality}, keep_alpha=self.imgtrans_proj.current_has_alpha())
@@ -2476,7 +2516,10 @@ class MainWindow(mainwindow_cls):
         if result != RunPipelineDialog.RUN:
             return
         self._run_imgtrans_wo_textstyle_update = False
-        self.on_run_imgtrans(pages_to_process=selected_pages)
+        self.on_run_imgtrans(
+            pages_to_process=selected_pages,
+            export_unselected=pcfg.export_unselected_pages,
+        )
 
     def on_rerun_page(self) -> None:
         page_name = self.imgtrans_proj.current_img
@@ -2582,6 +2625,7 @@ class MainWindow(mainwindow_cls):
         continue_mode: bool = False,
         render_only: bool = False,
         pages_to_process: Optional[List[str]] = None,
+        export_unselected: bool = False,
     ) -> None:
         if self.module_manager.pipelineRunning():
             LOGGER.warning('A pipeline is already running; ignoring the new request.')
@@ -2666,6 +2710,9 @@ class MainWindow(mainwindow_cls):
                         if not self._run_imgtrans_wo_textstyle_update:
                             textblk.rich_text = ''
                         textblk.vertical = textblk.src_is_vertical
+
+        if export_unselected and has_explicit_range:
+            self._export_unselected_pages(requested_pages)
 
         self.module_manager.runImgtransPipeline(
             pipeline_pages,

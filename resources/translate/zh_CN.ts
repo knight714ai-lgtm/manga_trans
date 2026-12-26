@@ -6132,6 +6132,16 @@ Then restart Photoshop. Explorer will now open the source file and destination l
         <source>Maximum translation history sent to the model. The current page, instructions, glossary, and generated reply are not included.</source>
         <translation type="vanished">翻译历史占用的 token 上限，不包括当前页，提示词，术语表和生成的回复</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="732"/>
+        <source>Save originals of unselected pages</source>
+        <translation>未选择的页面直接输出原图</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="737"/>
+        <source>Copy pages outside the range to the result folder unchanged, without using any model. Pages that already have text or a saved result are left alone.</source>
+        <translation>将范围外的页面原样保存到结果文件夹，不使用任何模型。已有文字或已有成品的页面不会改动。</translation>
+    </message>
 </context>
 <context>
     <name>SecretLineEditor</name>

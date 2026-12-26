@@ -4,7 +4,7 @@ import os.path as osp
 import tempfile
 import threading
 import traceback
-from typing import Optional
+from typing import Optional, Union
 
 from qtpy.QtCore import Qt, Signal, QUrl, QThread
 from qtpy.QtGui import QImage, QPixmap
@@ -102,11 +102,12 @@ class ImgSaveThread(ThreadBase):
     def saveImg(
         self,
         save_path: str,
-        img: QImage,
+        img: Union[QImage, QPixmap, np.ndarray, str],
         pagename_in_proj: str = '',
         save_params: dict = None,
         keep_alpha: bool = False,
     ) -> None:
+        """Queue an image; a path is read by the worker right before it is written."""
         # QPixmap is GUI-thread-only; convert to thread-safe QImage before queuing.
         if isinstance(img, QPixmap):
             img = img.toImage()
@@ -130,6 +131,10 @@ class ImgSaveThread(ThreadBase):
             try:
                 if save_params is None:
                     save_params = {}
+                if isinstance(img, str):
+                    source_path, img = img, imread(img)
+                    if img is None:
+                        raise RuntimeError(f'Failed to read image: {source_path}')
                 if isinstance(img, (QImage, QPixmap)):
                     img = pixmap2ndarray(img, keep_alpha=keep_alpha)
                 imwrite(save_path, img, **save_params)

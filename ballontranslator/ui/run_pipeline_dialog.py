@@ -725,6 +725,19 @@ class RunPipelineDialog(QDialog):
             self._on_page_range_changed
         )
         layout.addWidget(self.page_range_progress)
+        self.export_unselected_pages = self._add_checkbox_setting(
+            section,
+            layout,
+            'RunPipelineExportUnselectedPages',
+            self.tr('Save originals of unselected pages'),
+            pcfg.export_unselected_pages,
+            pcfg,
+            'export_unselected_pages',
+        )
+        self.export_unselected_pages.setToolTip(self.tr(
+            'Copy pages outside the range to the result folder unchanged, without using any model. '
+            'Pages that already have text or a saved result are left alone.'
+        ))
         self._refresh_progress()
 
     def _add_checkbox_setting(

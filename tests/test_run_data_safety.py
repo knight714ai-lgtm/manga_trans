@@ -30,6 +30,7 @@ from ballontranslator.modules.inpaint import base as inpaint_base
 from ballontranslator.modules.translators.base import BaseTranslator
 from ballontranslator.ui import module_manager
 from ballontranslator.ui.custom_widget import ImgtransProgressMessageBox, ProgressMessageBox
+from ballontranslator.ui.io_thread import ImgSaveThread
 from ballontranslator.ui.mainwindow import MainWindow
 from ballontranslator.utils import global_callbacks, io_utils, message
 from ballontranslator.utils.config import ModuleConfig, RunStatus, pcfg
@@ -134,6 +135,56 @@ class PipelineRunTests(unittest.TestCase):
                 window.module_manager.runImgtransPipeline.assert_called_once()
                 self.assertEqual((self._texts('rich_text'), self._texts('text')), before)
                 self.assertTrue(os.path.exists(self.project.proj_path + '.backup'))
+
+    def _run_range(self, pages: list, **kwargs) -> list:
+        """Run a page range and return the result files once saving ends."""
+        writer = ImgSaveThread()
+        self.addCleanup(writer.deleteLater)
+        window = SimpleNamespace(
+            backup_blkstyles=[], _run_imgtrans_wo_textstyle_update=False, tr=str,
+            imgtrans_proj=self.project, canvas=SimpleNamespace(projstate_unsaved=False),
+            st_manager=Mock(), textPanel=Mock(), bottomBar=Mock(), module_manager=Mock(),
+            imsave_thread=writer,
+        )
+        window.bottomBar.textblockChecker.isChecked.return_value = False
+        window.module_manager.pipelineRunning.return_value = False
+        for name in ('_save_before_run', '_prepare_result_dir', '_export_unselected_pages'):
+            setattr(window, name, MethodType(getattr(MainWindow, name), window))
+        self.config.set_stage_enabled(0, True)
+        MainWindow.on_run_imgtrans(window, pages_to_process=pages, **kwargs)
+        self.assertEqual(window.module_manager.runImgtransPipeline.call_args.args, (pages,))
+        self.assertTrue(writer.wait(5000))
+        directory = self.project.local_result_dir()
+        return sorted(os.listdir(directory)) if os.path.isdir(directory) else []
+
+    def test_unselected_untouched_pages_are_saved_as_originals(self) -> None:
+        original = np.full((32, 32, 3), 90, np.uint8)
+        for name in ('1.png', '3.png'):
+            io_utils.imwrite(os.path.join(self.project.directory, name), original)
+            self.project.pages[name] = []
+        with patch.object(pcfg, 'result_save_dir', ''), patch.object(pcfg, 'imgsave_ext', '.png'):
+            self.assertEqual(self._run_range(['2.png']), [])
+            self.assertEqual(self._run_range(list(PAGES), export_unselected=True), [])
+            self.assertEqual(self._run_range(['2.png'], export_unselected=True), ['1.png', '3.png'])
+            saved = io_utils.imread(os.path.join(self.project.local_result_dir(), '1.png'))
+        np.testing.assert_array_equal(saved, original)
+
+    def test_originals_never_replace_pages_that_were_worked_on(self) -> None:
+        result_dir = self.project.local_result_dir()
+        self.project.pages['1.png'] = []
+        self.project.pages['3.png'] = []
+        finished = os.path.join(result_dir, '1.jpg')
+        io_utils.imwrite(finished, np.full((32, 32, 3), 200, np.uint8), ext='.jpg')
+        with open(finished, 'rb') as f:
+            before = f.read()
+        with patch.object(pcfg, 'result_save_dir', ''), patch.object(pcfg, 'imgsave_ext', '.png'):
+            io_utils.imwrite(self.project.get_inpainted_path('3.png'), np.zeros((32, 32, 3), np.uint8))
+            # 1 has a result in another format, 2 has text, 3 has a cleaned background.
+            self.project.pages['4.png'] = []
+            self.project._image_info['4.png'] = {'finish_code': 0}
+            self.assertEqual(self._run_range(['4.png'], export_unselected=True), ['1.jpg'])
+        with open(finished, 'rb') as f:
+            self.assertEqual(f.read(), before)
 
     def test_stopping_keeps_pages_the_run_never_reached(self) -> None:
         thread = self.manager.imgtrans_thread

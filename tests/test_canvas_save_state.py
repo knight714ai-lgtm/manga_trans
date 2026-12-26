@@ -669,6 +669,7 @@ class CanvasSaveStateTests(unittest.TestCase):
         self.host.rightComicTransStackPanel = Mock()
         self.host.rightComicTransStackPanel.isHidden.return_value = False
         self.host.imsave_thread = Mock()
+        self.host._prepare_result_dir = self.project.prepare_result_dir
         session = self.panel.formatpanel.text_transform_session
         eraser = self.panel.formatpanel.texteffect_panel.mask_brush_button
         for kind, erasing in product(('projective', 'grid'), (False, True)):
@@ -720,7 +721,7 @@ class CanvasSaveStateTests(unittest.TestCase):
         for name in (
             'saveCurrentPage', 'conditional_save', 'pageListCurrentItemChanged',
             'on_pagtrans_finished', 'postprocess_translations',
-            '_save_before_render',
+            '_save_before_render', '_prepare_result_dir',
         ):
             setattr(self.host, name, MethodType(getattr(MainWindow, name), self.host))
         self.host.pageList.currentItemChanged.connect(self.host.pageListCurrentItemChanged)

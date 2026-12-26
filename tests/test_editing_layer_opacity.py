@@ -163,7 +163,7 @@ class EditingLayerOpacityTests(unittest.TestCase):
                 canvas=self.canvas, imgtrans_proj=project,
                 st_manager=Mock(txtblkShapeControl=self.canvas.txtblkShapeControl),
                 rightComicTransStackPanel=self.window, bottomBar=self.bar,
-                imsave_thread=writer,
+                imsave_thread=writer, _prepare_result_dir=project.prepare_result_dir,
             )
             self.bar.editingLayerSlider.setValue(0)
             MainWindow.saveCurrentPage(owner, update_scene_text=False)

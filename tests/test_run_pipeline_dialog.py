@@ -1143,7 +1143,10 @@ class RunPipelineDialogTests(unittest.TestCase):
             calls.clear()
             FakeDialog.result = FakeDialog.RUN
             MainWindow.run_imgtrans(owner)
-            self.assertEqual(calls, [{'pages_to_process': ['page-2']}])
+            self.assertEqual(calls, [{
+                'pages_to_process': ['page-2'],
+                'export_unselected': pcfg.export_unselected_pages,
+            }])
 
             calls.clear()
             FakeDialog.result = FakeDialog.RENDER

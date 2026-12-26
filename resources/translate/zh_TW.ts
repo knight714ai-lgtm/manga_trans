@@ -6409,6 +6409,16 @@ Then restart Photoshop. Explorer will now open the source file and destination l
         <source>Render without update text style</source>
         <translation>不覆蓋已有文字樣式</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="732"/>
+        <source>Save originals of unselected pages</source>
+        <translation>沒選到的頁面直接輸出原圖</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="737"/>
+        <source>Copy pages outside the range to the result folder unchanged, without using any model. Pages that already have text or a saved result are left alone.</source>
+        <translation>把範圍外的頁面原樣存進成品資料夾，不會用到任何模型。已經有文字或成品的頁面不會被更動。</translation>
+    </message>
 </context>
 <context>
     <name>SecretLineEditor</name>
