@@ -25,7 +25,7 @@
         <location filename="../../ballontranslator/ui/text_engine/formatting/panel.py" line="147"/>
         <location filename="../../ballontranslator/ui/text_engine/formatting/panel.py" line="148"/>
         <source>Center</source>
-        <translation type="unfinished">居中</translation>
+        <translation>置中</translation>
     </message>
     <message>
         <location filename="../../ballontranslator/ui/text_engine/formatting/panel.py" line="147"/>
@@ -971,7 +971,7 @@ Delete：刪除選中的錨點。Escape：取消當前拖動。</translation>
     <message>
         <location filename="../../ballontranslator/ui/configpanel.py" line="1350"/>
         <source>Default</source>
-        <translation type="unfinished">默認</translation>
+        <translation>預設</translation>
     </message>
     <message>
         <location filename="../../ballontranslator/ui/configpanel.py" line="1354"/>
@@ -1164,6 +1164,33 @@ Delete：刪除選中的錨點。Escape：取消當前拖動。</translation>
     <message>
         <source>Max spelling difference in letters. Higher values search deeper but perform slower.</source>
         <translation type="vanished">允許的最大拼寫錯誤字元數。數值越大匹配範圍越廣，但搜索速度越慢。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1125"/>
+        <source>Measured fitting for all detectors</source>
+        <translation>對所有檢測器使用實測排版</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1126"/>
+        <source>Fit text by measuring it inside the detected text box for non-Koharu detectors too, including vertical text. May shrink text more than the legacy layout.</source>
+        <translation>非 Koharu 檢測器也依檢測到的文本框實際測量來調整文字大小，包括直排文字。文字可能比舊版排版縮得更小。</translation>
+    </message>
+</context>
+<context>
+    <name>ConfigRecovery</name>
+    <message>
+        <location filename="../../ballontranslator/launch.py" line="462"/>
+        <source>The config file could not be read, so default settings are in use. The unreadable file was kept at:
+{path}</source>
+        <translation>無法讀取設定檔，目前使用預設設定。無法讀取的檔案已保留在：
+{path}</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/launch.py" line="467"/>
+        <source>The config file could not be read or backed up. Default settings are in use and changes will not be saved:
+{path}</source>
+        <translation>無法讀取或備份設定檔。目前使用預設設定，且變更不會被儲存：
+{path}</translation>
     </message>
 </context>
 <context>
@@ -1475,6 +1502,11 @@ Delete：刪除選中的錨點。Escape：取消當前拖動。</translation>
         <translation>已將 {count} 箇舊版字體添加到隱藏列表：
 
 {fonts}</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="279"/>
+        <source>Legacy</source>
+        <translation>舊版</translation>
     </message>
 </context>
 <context>
@@ -2320,7 +2352,7 @@ Drag anchors and handles; double-click the curve to add an anchor.</source>
     <message>
         <location filename="../../ballontranslator/ui/io_thread.py" line="63"/>
         <source>Saving image...</source>
-        <translation type="unfinished">保存中...</translation>
+        <translation>正在儲存圖像…</translation>
     </message>
 </context>
 <context>
@@ -3216,6 +3248,24 @@ All existing translation results will be cleared!</source>
         <source>Continue</source>
         <translation type="vanished">繼續</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="988"/>
+        <source>Close anyway and lose the unsaved changes?</source>
+        <translation>仍要關閉並放棄未儲存的變更嗎？</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="1605"/>
+        <source>Failed to reload merged project.</source>
+        <translation>重新載入合併後的項目失敗。</translation>
+    </message>
+</context>
+<context>
+    <name>MergeThread</name>
+    <message>
+        <location filename="../../ballontranslator/ui/io_thread.py" line="406"/>
+        <source>Failed to write merged project file. The original project file was not modified.</source>
+        <translation>寫入合併後的項目文件失敗。原項目文件未被修改。</translation>
+    </message>
 </context>
 <context>
     <name>ModuleManager</name>
@@ -3329,6 +3379,36 @@ All existing translation results will be cleared!</source>
     <message>
         <source>Set Inpainter...</source>
         <translation type="vanished">正在初始化修復工具...</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2515"/>
+        <source>{pages}, and {count} more</source>
+        <translation>{pages}，以及另外 {count} 頁</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2533"/>
+        <source>Failed to read {count} page(s): {pages}</source>
+        <translation>{count} 頁讀取失敗：{pages}</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2540"/>
+        <source>Translation failed on {count} page(s): {pages}</source>
+        <translation>{count} 頁翻譯失敗：{pages}</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2547"/>
+        <source>Inpainting failed on {count} page(s): {pages}</source>
+        <translation>{count} 頁圖像修復失敗：{pages}</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2554"/>
+        <source>You can use &quot;Continue&quot; in the Run dialog to re-run unfinished pages.</source>
+        <translation>可以在運行對話框中使用「繼續」重新處理未完成的頁面。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2906"/>
+        <source>Failed to apply the module setting.</source>
+        <translation>套用模組設定失敗。</translation>
     </message>
 </context>
 <context>
@@ -4551,6 +4631,14 @@ All existing translation results will be cleared!</source>
     </message>
 </context>
 <context>
+    <name>NetworkMirrors</name>
+    <message>
+        <location filename="../../ballontranslator/launch.py" line="455"/>
+        <source>Network mirrors were selected automatically for better access to dependencies and model downloads.</source>
+        <translation>已自動選擇網路鏡像，以便更順暢地下載依賴套件和模型。</translation>
+    </message>
+</context>
+<context>
     <name>OCRConfigPanel</name>
     <message>
         <source>Keyword substitution for OCR results</source>
@@ -4602,6 +4690,11 @@ All existing translation results will be cleared!</source>
         <location filename="../../ballontranslator/ui/page_range_progress.py" line="468"/>
         <source>Pages to Run</source>
         <translation>要處理的頁面</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/page_range_progress.py" line="516"/>
+        <source>progress</source>
+        <translation>進度</translation>
     </message>
 </context>
 <context>
@@ -4920,6 +5013,36 @@ Then restart Photoshop. Explorer will now open the source file and destination l
         <location filename="../../ballontranslator/ui/ps_bridge_dialog.py" line="733"/>
         <source>Waiting for changes from Photoshop...</source>
         <translation>正在等待來自 Photoshop 的更改...</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/ps_bridge_dialog.py" line="457"/>
+        <source>Not detected</source>
+        <translation>未檢測到</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/ps_bridge_dialog.py" line="475"/>
+        <source>Update available</source>
+        <translation>有可用更新</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/ps_bridge_dialog.py" line="480"/>
+        <source>Not installed</source>
+        <translation>未安裝</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/ps_bridge_dialog.py" line="480"/>
+        <source>v{version} available</source>
+        <translation>v{version} 可用</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/ps_bridge_dialog.py" line="714"/>
+        <source>Failed to prepare Photoshop Bridge</source>
+        <translation>準備 Photoshop Bridge 失敗</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/ps_bridge_dialog.py" line="728"/>
+        <source>Failed to open Photoshop</source>
+        <translation>開啟 Photoshop 失敗</translation>
     </message>
 </context>
 <context>

@@ -41,17 +41,22 @@ class HorizontalWhitespaceTest(unittest.TestCase):
         block.fontformat.line_spacing = 1.0
         return TextBlkItem(block, 0)
 
+    @staticmethod
+    def _relocated_start(item: TextBlkItem) -> int:
+        return next(iter(item.layout._relocated_spaces[0].values()))[0]
+
     def test_overflowing_spaces_consume_a_row_before_following_text(self):
         spaced = self._make_item('AAAA        B')
 
         spaced_lines = spaced.document().firstBlock().layout()
         self.assertEqual(spaced_lines.lineCount(), 2)
 
-        moved_space_caret = spaced.layout.source_cursor_rect(6)
+        # Font metrics decide which space is the first to overflow.
+        relocated_start = self._relocated_start(spaced)
+        moved_space_caret = spaced.layout.source_cursor_rect(
+            relocated_start + 1
+        )
         self.assertIsNotNone(moved_space_caret)
-        relocated_start = next(iter(
-            spaced.layout._relocated_spaces[0].values()
-        ))[0]
         first_relocated_caret = spaced.layout.source_cursor_rect(
             relocated_start
         )
@@ -88,7 +93,7 @@ class HorizontalWhitespaceTest(unittest.TestCase):
                 QPointF(1.0, moved_space_caret.center().y()),
                 Qt.HitTestAccuracy.FuzzyHit,
             ),
-            5,
+            relocated_start,
         )
         self.assertEqual(
             spaced.layout.hitTest(
@@ -98,7 +103,7 @@ class HorizontalWhitespaceTest(unittest.TestCase):
                 ),
                 Qt.HitTestAccuracy.FuzzyHit,
             ),
-            6,
+            relocated_start + 1,
         )
         # The shared position before B belongs to Qt's following line.
         self.assertIsNone(spaced.layout.source_cursor_rect(12))
@@ -109,17 +114,23 @@ class HorizontalWhitespaceTest(unittest.TestCase):
         text_layout = item.document().firstBlock().layout()
         self.assertEqual(text_layout.lineCount(), 1)
 
-        second_row_caret = item.layout.source_cursor_rect(13)
+        relocated_start = self._relocated_start(item)
+        second_row_caret = item.layout.source_cursor_rect(relocated_start)
         final_caret = item.layout.source_cursor_rect(20)
         self.assertIsNotNone(second_row_caret)
         self.assertIsNotNone(final_caret)
         self.assertGreater(final_caret.top(), second_row_caret.top())
+        final_row_start = next(
+            position for position in range(relocated_start, 21)
+            if item.layout.source_cursor_rect(position).top()
+            == final_caret.top()
+        )
         self.assertEqual(
             item.layout.hitTest(
                 QPointF(1.0, final_caret.center().y()),
                 Qt.HitTestAccuracy.FuzzyHit,
             ),
-            18,
+            final_row_start,
         )
 
         item.startEdit()
@@ -133,12 +144,15 @@ class HorizontalWhitespaceTest(unittest.TestCase):
 
     def test_selection_uses_relocated_space_cells(self):
         item = self._make_item('AAAA        BBB')
-        caret = item.layout.source_cursor_rect(6)
+        relocated_start = self._relocated_start(item)
+        caret = item.layout.source_cursor_rect(relocated_start + 1)
         self.assertIsNotNone(caret)
 
         cursor = QTextCursor(item.document())
-        cursor.setPosition(5)
-        cursor.setPosition(6, QTextCursor.MoveMode.KeepAnchor)
+        cursor.setPosition(relocated_start)
+        cursor.setPosition(
+            relocated_start + 1, QTextCursor.MoveMode.KeepAnchor
+        )
         selection = QAbstractTextDocumentLayout.Selection()
         selection.cursor = cursor
         selection.format = QTextCharFormat()

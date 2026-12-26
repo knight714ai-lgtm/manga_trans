@@ -18,6 +18,28 @@ def _summary_line(stdout: str, stderr: str) -> str:
     return '(no output)'
 
 
+def _report_failure(rel_path: str, stdout: str, stderr: str) -> None:
+    """Print a failed file's output, plus an annotation on GitHub Actions.
+
+    Annotations stay readable on the run page without opening the full log.
+
+    >>> callable(_report_failure)
+    True
+    """
+    output = (stdout.strip() + '\n' + stderr.strip()).strip()
+    print(output, flush=True)
+    if os.environ.get('GITHUB_ACTIONS') != 'true':
+        return
+    lines = [
+        line for line in output.splitlines()
+        if line.startswith(('FAILED', 'SUBFAILED', 'ERROR', 'E  '))
+    ] or output.splitlines()[-20:]
+    message = '\n'.join(line[:300] for line in lines[:40])
+    for char, escaped in (('%', '%25'), ('\r', '%0D'), ('\n', '%0A')):
+        message = message.replace(char, escaped)
+    print(f'::error file={rel_path}::{message}', flush=True)
+
+
 def _load_collect_ignore(repo_root: Path) -> Set[str]:
     conftest_path = repo_root / 'tests' / 'conftest.py'
     if not conftest_path.exists():
@@ -31,6 +53,9 @@ def _load_collect_ignore(repo_root: Path) -> Set[str]:
 
 
 def main() -> int:
+    # Failure output can hold text the Windows console code page cannot encode.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding='utf-8', errors='replace')
     repo_root = Path(__file__).resolve().parent.parent
     test_files = sorted((repo_root / 'tests').glob('test_*.py'))
     if not test_files:
@@ -72,6 +97,7 @@ def main() -> int:
         else:
             failed.append((rel_path, proc.returncode, summary))
             print(f'FAIL ({proc.returncode}): {rel_path} -> {summary}', flush=True)
+            _report_failure(rel_path, proc.stdout, proc.stderr)
 
     print(
         f'\nSummary: {len(passed)} passed, {len(skipped)} skipped, {len(failed)} failed '

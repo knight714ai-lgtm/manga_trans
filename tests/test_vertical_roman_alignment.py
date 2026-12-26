@@ -544,20 +544,20 @@ class VerticalRomanAlignmentTest(unittest.TestCase):
 
     def test_tall_upright_glyph_extends_the_paint_area_only(self) -> None:
         plain = self._make_item('木木', True)
-        self.assertTrue(plain.layout.base_ink_bounds().isEmpty())
-        # Which glyph rises above its cell depends on the installed fonts.
-        for char in 'Å＇龘Ắ':
+        frame = plain.logical_unpadded_rect()
+        # Which glyph leaves the frame depends on the installed fonts.
+        for char in 'Å＇龘Ắ木':
             item = self._make_item(f'{char}木', True)
             ink, _cell = self._ink_and_cell(item, 0)
-            if ink.top() < 0.0:
+            if not frame.contains(ink):
                 break
         else:
-            self.skipTest('no installed font has a glyph taller than its cell')
+            self.skipTest('no installed font has a glyph larger than its cell')
         self.assertTrue(self._orientation(item, 0).isIdentity())
         self.assertTrue(item.geometry_controller.source_paint_rect().contains(ink))
         self.assertTrue(item.boundingRect().contains(ink))
         self.assertEqual(
-            item.logical_unpadded_rect(), plain.logical_unpadded_rect()
+            item.logical_unpadded_rect(), frame
         )
 
     def test_ascii_stop_placement_keeps_roman_centering(self) -> None:

@@ -1177,6 +1177,33 @@ Delete：删除选中的锚点。Escape：取消当前拖动。</translation>
         <source>Max spelling difference in letters. Higher values search deeper but perform slower.</source>
         <translation type="vanished">允许的最大拼写错误字符数。数值越大匹配范围越广，但搜索速度越慢。</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1125"/>
+        <source>Measured fitting for all detectors</source>
+        <translation>对所有检测器使用实测排版</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1126"/>
+        <source>Fit text by measuring it inside the detected text box for non-Koharu detectors too, including vertical text. May shrink text more than the legacy layout.</source>
+        <translation>非 Koharu 检测器也按检测到的文本框实际测量来调整文字大小，包括竖排文字。文字可能比旧版排版缩得更小。</translation>
+    </message>
+</context>
+<context>
+    <name>ConfigRecovery</name>
+    <message>
+        <location filename="../../ballontranslator/launch.py" line="462"/>
+        <source>The config file could not be read, so default settings are in use. The unreadable file was kept at:
+{path}</source>
+        <translation>无法读取配置文件，当前使用默认设置。无法读取的文件已保留在：
+{path}</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/launch.py" line="467"/>
+        <source>The config file could not be read or backed up. Default settings are in use and changes will not be saved:
+{path}</source>
+        <translation>无法读取或备份配置文件。当前使用默认设置，且更改不会被保存：
+{path}</translation>
+    </message>
 </context>
 <context>
     <name>DialogCloseButton</name>
@@ -3312,6 +3339,24 @@ All existing translation results will be cleared!</source>
         <source>Continue</source>
         <translation type="vanished">继续</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="988"/>
+        <source>Close anyway and lose the unsaved changes?</source>
+        <translation>仍要关闭并放弃未保存的更改吗？</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="1605"/>
+        <source>Failed to reload merged project.</source>
+        <translation>重新加载合并后的项目失败。</translation>
+    </message>
+</context>
+<context>
+    <name>MergeThread</name>
+    <message>
+        <location filename="../../ballontranslator/ui/io_thread.py" line="406"/>
+        <source>Failed to write merged project file. The original project file was not modified.</source>
+        <translation>写入合并后的项目文件失败。原项目文件未被修改。</translation>
+    </message>
 </context>
 <context>
     <name>ModuleManager</name>
@@ -3425,6 +3470,36 @@ All existing translation results will be cleared!</source>
     <message>
         <source>Set Inpainter...</source>
         <translation type="vanished">正在初始化修复工具...</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2515"/>
+        <source>{pages}, and {count} more</source>
+        <translation>{pages}，以及另外 {count} 页</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2533"/>
+        <source>Failed to read {count} page(s): {pages}</source>
+        <translation>{count} 页读取失败：{pages}</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2540"/>
+        <source>Translation failed on {count} page(s): {pages}</source>
+        <translation>{count} 页翻译失败：{pages}</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2547"/>
+        <source>Inpainting failed on {count} page(s): {pages}</source>
+        <translation>{count} 页图像修复失败：{pages}</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2554"/>
+        <source>You can use &quot;Continue&quot; in the Run dialog to re-run unfinished pages.</source>
+        <translation>可以在运行对话框中使用“继续”重新处理未完成的页面。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2906"/>
+        <source>Failed to apply the module setting.</source>
+        <translation>应用模块设置失败。</translation>
     </message>
 </context>
 <context>
@@ -4588,6 +4663,14 @@ All existing translation results will be cleared!</source>
     <message>
         <source>Failed to set </source>
         <translation type="vanished">无法设置 </translation>
+    </message>
+</context>
+<context>
+    <name>NetworkMirrors</name>
+    <message>
+        <location filename="../../ballontranslator/launch.py" line="455"/>
+        <source>Network mirrors were selected automatically for better access to dependencies and model downloads.</source>
+        <translation>已自动选择网络镜像，以便更顺畅地下载依赖和模型。</translation>
     </message>
 </context>
 <context>

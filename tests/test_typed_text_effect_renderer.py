@@ -339,7 +339,8 @@ class TypedTextEffectRendererTest(unittest.TestCase):
                         # Anchor dragging changes the live shape before it is saved.
                         item.set_bubble_shape(live_shape, enabled, QRectF(*shape.frame), preview=True)
                         plain = renderer._capture_plain_effect_source(bounds, 1.0)
-                        ink = pixmap2ndarray(plain, keep_alpha=True)[..., 3] > 128
+                        coverage = pixmap2ndarray(plain, keep_alpha=True)[..., 3]
+                        ink = coverage > 128
                         if isinstance(effect, StrokeEffect):
                             source = renderer._new_effect_pixmap(1.0, bounds)
                             painter = renderer._begin_effect_layer_painter(source, bounds, 1.0)
@@ -350,7 +351,8 @@ class TypedTextEffectRendererTest(unittest.TestCase):
                         else:
                             source = renderer._capture_effect_source(bounds, 1.0)
                         expanded = pixmap2ndarray(source, keep_alpha=True)[..., 3] > 128
-                        nearby = cv2.dilate(ink.astype(np.uint8), np.ones((11, 11), np.uint8)) > 0
+                        # Missing glyphs draw hairline boxes fainter than ink.
+                        nearby = cv2.dilate((coverage > 0).astype(np.uint8), np.ones((11, 11), np.uint8)) > 0
                         self.assertGreater(np.count_nonzero(ink), 0)
                         self.assertGreater(np.count_nonzero(expanded), np.count_nonzero(ink))
                         self.assertGreater(np.count_nonzero(ink & expanded) / np.count_nonzero(ink), .995)

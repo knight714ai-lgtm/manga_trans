@@ -9,7 +9,6 @@ if sys.platform == 'win32' and 'QT_QPA_FONTDIR' not in os.environ:
         os.environ['QT_QPA_FONTDIR'] = str(_win_fonts)
 
 _TORCH_TEST_FILES = (
-    'test_ctbd_detector.py',
     'test_hayai_supernova.py',
     'test_koharu_detector.py',
     'test_manga_ocr_processor.py',

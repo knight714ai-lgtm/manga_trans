@@ -351,6 +351,7 @@ class VerticalTextDocumentLayout(SceneTextLayout):
         self._tate_chu_yoko_runs: dict[Tuple[int, int], TateChuYokoRun] = {}
         self._ruby_metrics: List[RubyBlockMetrics] = []
         self._base_ink_bounds = QRectF()
+        self._upright_overflow_bounds = QRectF()
         self._annotation_ink_bounds = QRectF()
         self._cursor_update_rect = QRectF()
         self._resize_layout_max_width = None
@@ -1344,13 +1345,14 @@ class VerticalTextDocumentLayout(SceneTextLayout):
         Bubble flow keeps its frame even when upright columns overflow. Normal
         layout grows its frame, but rotated lines and Hangul can still overhang.
         Other upright glyphs count only when they leave the frame, as accents
-        and fallback fonts taller than the column metrics do. Composition keeps
-        its frame while columns move, so that transient overflow stays out.
+        and fallback fonts taller than the column metrics do. Composition moves
+        columns inside a fixed frame, so it keeps the last settled overflow.
 
         >>> callable(VerticalTextDocumentLayout._refresh_base_ink_bounds)
         True
         """
         bounds = QRectF()
+        upright_overflow = QRectF()
         frame = QRectF(0.0, 0.0, self.max_width, self.max_height)
         composing = False
         block = self.document().firstBlock()
@@ -1384,8 +1386,9 @@ class VerticalTextDocumentLayout(SceneTextLayout):
                         # Ink strays less than a line height from its cell.
                         continue
                     candidate = _line_ink_bounds(line).translated(origin)
-                    if frame.contains(candidate):
-                        continue
+                    if not frame.contains(candidate):
+                        upright_overflow = upright_overflow.united(candidate)
+                    continue
                 else:
                     candidate = glyph_geometry(
                         line,
@@ -1403,7 +1406,9 @@ class VerticalTextDocumentLayout(SceneTextLayout):
                     else bounds.united(candidate)
                 )
             block = block.next()
-        self._base_ink_bounds = bounds
+        if not composing:
+            self._upright_overflow_bounds = upright_overflow
+        self._base_ink_bounds = bounds.united(self._upright_overflow_bounds)
 
     def _vertical_ruby_base_cell(
         self,
