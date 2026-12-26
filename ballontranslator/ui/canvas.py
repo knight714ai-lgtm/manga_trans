@@ -4,7 +4,7 @@ from uuid import uuid4
 import os
 
 from qtpy.QtWidgets import QApplication, QMenu, QGraphicsScene, QGraphicsSceneDragDropEvent , QGraphicsView, QGraphicsSceneDragDropEvent, QGraphicsRectItem, QGraphicsItem, QScrollBar, QGraphicsPixmapItem, QGraphicsSceneMouseEvent, QGraphicsSceneContextMenuEvent, QRubberBand
-from qtpy.QtCore import Qt, QRectF, QPointF, QPoint, Signal, QSize, QSizeF, QEvent, QTimer, QElapsedTimer
+from qtpy.QtCore import Qt, QRectF, QPointF, QPoint, Signal, QSize, QSizeF, QEvent, QTimer
 from qtpy.QtGui import QKeySequence, QPixmap, QImage, QHideEvent, QKeyEvent, QMouseEvent, QWheelEvent, QResizeEvent, QPainter, QPen, QPainterPath, QCursor, QNativeGestureEvent
 from qtpy.QtWidgets import QGraphicsLineItem, QGraphicsPathItem
 from qtpy.QtCore import QLineF
@@ -37,8 +37,6 @@ CANVAS_SCALE_MAX = 10.0
 CANVAS_SCALE_MIN = 0.01
 CANVAS_SCALE_SPEED = 0.1
 WHEEL_NOTCH = 120
-# Wheel steps queued while a page loads must not skip over the pages after it.
-PAGE_TURN_GUARD_MS = 80
 
 
 def _segment_rect_entry(
@@ -101,7 +99,11 @@ class CustomGV(QGraphicsView):
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setMouseTracking(True)
         self._wheel_delta = 0
-        self._page_turn_timer = QElapsedTimer()
+        # Runs after queued wheel events, so steps made while a page loads
+        # become one turn instead of a backlog of page loads.
+        self._page_turn_timer = QTimer(self)
+        self._page_turn_timer.setSingleShot(True)
+        self._page_turn_timer.timeout.connect(self._turn_wheel_pages)
 
     def viewportEvent(self, event: QEvent) -> bool:
         canvas = self.canvas
@@ -148,17 +150,18 @@ class CustomGV(QGraphicsView):
         return super().wheelEvent(event)
 
     def _turn_page_by_wheel(self, delta: int) -> None:
-        if self._page_turn_timer.isValid() and self._page_turn_timer.elapsed() < PAGE_TURN_GUARD_MS:
-            return
         if delta * self._wheel_delta < 0:
             self._wheel_delta = 0
         # Touchpads report fractions of a notch.
         self._wheel_delta += delta
-        if abs(self._wheel_delta) < WHEEL_NOTCH:
-            return
-        self._wheel_delta = 0
-        self.page_turn_requested.emit(-1 if delta > 0 else 1)
-        self._page_turn_timer.start()
+        if abs(self._wheel_delta) >= WHEEL_NOTCH and not self._page_turn_timer.isActive():
+            self._page_turn_timer.start(0)
+
+    def _turn_wheel_pages(self) -> None:
+        pages = int(self._wheel_delta / WHEEL_NOTCH)
+        self._wheel_delta -= pages * WHEEL_NOTCH
+        if pages:
+            self.page_turn_requested.emit(-pages)
 
     def _handle_side_button(self, event: QMouseEvent) -> bool:
         step = {Qt.MouseButton.BackButton: -1, Qt.MouseButton.ForwardButton: 1}.get(event.button())

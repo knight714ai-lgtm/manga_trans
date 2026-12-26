@@ -1096,6 +1096,8 @@ class MainWindow(mainwindow_cls):
             )
             self.module_manager.handle_page_changed()
             self.drawingPanel.handle_page_changed()
+            if not self.module_manager.pipelineRunning():
+                self.imgtrans_proj.preload_adjacent_pages()
             
         self.page_changing = False
 
@@ -1229,8 +1231,8 @@ class MainWindow(mainwindow_cls):
             return
         page_count = self.pageList.count()
         row = index.row() + step
-        if not wrap and not 0 <= row < page_count:
-            return
+        if not wrap:
+            row = max(0, min(row, page_count - 1))
         self.pageList.setCurrentRow(row % page_count)
         if page_count > 1 and not 0 <= row < page_count:
             message = (

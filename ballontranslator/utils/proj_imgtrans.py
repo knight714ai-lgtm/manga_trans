@@ -15,6 +15,7 @@ from PIL import Image
 from natsort import natsorted
 
 from .logger import logger as LOGGER
+from .image_preload import ImagePreloader
 from .io_utils import atomic_copy_file, find_all_imgs, imread, imwrite, NumpyEncoder, replace_file
 from .textblock import (
     FontFormat,
@@ -141,6 +142,7 @@ class ProjImgTrans:
 
     def __init__(self, directory: str = None):
         self._load_identity = object()
+        self._image_preloader = ImagePreloader()
         self._raster_asset_cache: Dict[
             str,
             Tuple[
@@ -1012,13 +1014,13 @@ class ProjImgTrans:
             self.current_img = imgname
             img_path = self.current_img_path()
             mask_path = self.get_mask_path(get_last_modified=True)
-            img = imread(img_path)
+            img = self._read_page_image(img_path)
             if img is None:
                 raise RuntimeError(f'Failed to read image: {img_path}')
             self.img_array = img
             im_h, im_w = self.img_array.shape[:2]
             if osp.exists(mask_path):
-                self.mask_array = imread(mask_path, cv2.IMREAD_GRAYSCALE)
+                self.mask_array = self._read_page_image(mask_path, cv2.IMREAD_GRAYSCALE)
             else:
                 self.mask_array = np.zeros((im_h, im_w), dtype=np.uint8)
             self.inpainted_array = self.load_inpainted_by_imgname(imgname)
@@ -1029,6 +1031,29 @@ class ProjImgTrans:
             self.img_array = None
             self.mask_array = None
             self.inpainted_array = None
+            self._image_preloader.request(())
+
+    def _read_page_image(self, path: str, read_type: int = cv2.IMREAD_COLOR) -> Optional[np.ndarray]:
+        image = self._image_preloader.take(path, read_type)
+        return imread(path, read_type) if image is None else image
+
+    def preload_adjacent_pages(self) -> None:
+        """Read the next and previous page images ahead of a page turn."""
+        requests = []
+        for idx in (self.current_idx + 1, self.current_idx - 1):
+            if not 0 <= idx < self.num_pages:
+                continue
+            imgname = self.idx2pagename(idx)
+            requests += [
+                (path, read_type)
+                for path, read_type in (
+                    (osp.join(self.directory, imgname), cv2.IMREAD_COLOR),
+                    (self.get_inpainted_path(imgname, get_last_modified=True), cv2.IMREAD_COLOR),
+                    (self.get_mask_path(imgname, get_last_modified=True), cv2.IMREAD_GRAYSCALE),
+                )
+                if osp.exists(path)
+            ]
+        self._image_preloader.request(requests)
 
     def current_has_alpha(self):
         if self.current_img is None:
@@ -1188,7 +1213,7 @@ class ProjImgTrans:
         inpainted = None
         mp = self.get_inpainted_path(imgname, get_last_modified=True)
         if mp is not None and osp.exists(mp):
-            inpainted = imread(mp)
+            inpainted = self._read_page_image(mp)
             if inpainted is None:
                 return None
             if imgname == self.current_img and self.img_array is not None:

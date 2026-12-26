@@ -11,7 +11,7 @@ from qtpy.QtGui import QWheelEvent
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
 
-from ballontranslator.ui import canvas as canvas_module, mainwindow
+from ballontranslator.ui import mainwindow
 from ballontranslator.ui.canvas import Canvas
 from ballontranslator.ui.mainwindow import MainWindow, PageListView
 from ballontranslator.ui.misc import pixmap2ndarray
@@ -147,28 +147,27 @@ class PageViewTests(unittest.TestCase):
             self.assert_fits(size[1])
 
     def test_wheel_turns_pages_only_when_the_page_height_is_visible(self) -> None:
-        with patch.object(canvas_module, 'PAGE_TURN_GUARD_MS', 0):
-            self.wheel(-120)
-            self.wheel(120)
-            self.assertEqual(self.turns, [1, -1])
+        for delta, expected in (
+            (-120, [1]), (120, [1, -1]),
             # Touchpad fractions add up; changing direction starts over.
-            for delta in (-60, 60, -60):
-                self.wheel(delta)
-            self.assertEqual(self.turns, [1, -1])
-            self.wheel(-60)
-            self.assertEqual(self.turns, [1, -1, 1])
-            self.wheel(120, Qt.KeyboardModifier.ControlModifier)
-            self.wheel(120, Qt.KeyboardModifier.ControlModifier)
-            before = self.view.verticalScrollBar().value()
-            self.wheel(-120)
-            self.assertGreater(self.view.verticalScrollBar().value(), before)
-            self.assertEqual(self.turns, [1, -1, 1])
+            (-60, [1, -1]), (60, [1, -1]), (-60, [1, -1]), (-60, [1, -1, 1]),
+        ):
+            self.wheel(delta)
+            self.app.processEvents()
+            self.assertEqual(self.turns, expected)
+        self.wheel(120, Qt.KeyboardModifier.ControlModifier)
+        self.wheel(120, Qt.KeyboardModifier.ControlModifier)
+        before = self.view.verticalScrollBar().value()
+        self.wheel(-120)
+        self.app.processEvents()
+        self.assertGreater(self.view.verticalScrollBar().value(), before)
+        self.assertEqual(self.turns, [1, -1, 1])
 
-    def test_wheel_steps_queued_during_a_page_load_are_dropped(self) -> None:
-        with patch.object(canvas_module, 'PAGE_TURN_GUARD_MS', 60_000):
-            for _ in range(4):
-                self.wheel(-120)
-        self.assertEqual(self.turns, [1])
+    def test_wheel_steps_queued_during_a_page_load_become_one_turn(self) -> None:
+        for _ in range(4):
+            self.wheel(-120)
+        self.app.processEvents()
+        self.assertEqual(self.turns, [4])
 
     def test_mouse_side_buttons_turn_pages(self) -> None:
         QTest.mouseClick(self.view.viewport(), Qt.MouseButton.ForwardButton)
@@ -220,7 +219,7 @@ class PageActionTests(unittest.TestCase):
         MainWindow.on_canvas_page_turn(self.owner, 1)
         self.assertEqual(self.pages.currentRow(), 1)
         self.owner.canvas.editing_textblkitem = None
-        for step, expected in ((1, 2), (1, 2), (-1, 1), (-1, 0), (-1, 0)):
+        for step, expected in ((1, 2), (1, 2), (-1, 1), (-1, 0), (-1, 0), (5, 2)):
             MainWindow.on_canvas_page_turn(self.owner, step)
             self.assertEqual(self.pages.currentRow(), expected)
 
