@@ -99,6 +99,9 @@ def postprocess_translation_text(
     >>> postprocess_translation_text(
     ...     'Ａ', 'English', 'English', rules, full_page=False)
     'Ａ'
+    >>> postprocess_translation_text(
+    ...     '才不要吃', '日本語', '繁體中文', [], convert_to_traditional=True)
+    '才不要吃'
     """
 
     if convert_to_traditional and target_language == '繁體中文':
@@ -106,7 +109,9 @@ def postprocess_translation_text(
         if _CHS2CHT_CONVERTER is None:
             import opencc
 
-            _CHS2CHT_CONVERTER = opencc.OpenCC('s2t')
+            # Plain s2t rewrites Taiwan forms too (吃 -> 喫, 才 -> 纔), and s2twp
+            # swaps vocabulary in dialogue (戀愛對象 -> 戀愛物件).
+            _CHS2CHT_CONVERTER = opencc.OpenCC('s2tw')
         text = _CHS2CHT_CONVERTER.convert(text)
 
     if full_page:
