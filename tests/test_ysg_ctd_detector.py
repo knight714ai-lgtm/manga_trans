@@ -14,7 +14,7 @@ from ballontranslator.modules import TEXTDETECTORS
 from ballontranslator.modules.base import merge_config_module_params
 from ballontranslator.modules.exceptions import ModuleRunError
 from ballontranslator.utils.io_utils import json_dump_nested_obj
-from ballontranslator.utils.textblock import TextBlock
+from ballontranslator.utils.textblock import TextBlock, mit_merge_textlines
 
 
 def setUpModule():
@@ -161,6 +161,28 @@ class HybridDetectorTests(unittest.TestCase):
         np.testing.assert_array_equal(blocks[0].xyxy, expected[0].xyxy)
         self.assertEqual(mask[20, 20], 255)
         self.assertEqual(mask[10, 10], 0)
+
+    def test_merged_region_direction_follows_its_lines(self) -> None:
+        horizontal, vertical = [100, 100, 700, 160], [100, 300, 140, 600]
+        cases = (
+            ('single horizontal', [horizontal], [False]),
+            ('single vertical', [vertical], [True]),
+            ('horizontal lines', [horizontal, [100, 170, 700, 230]], [False]),
+            ('vertical lines', [vertical, [150, 300, 190, 600]], [True]),
+            ('separate regions', [horizontal, vertical], [False, True]),
+        )
+        for name, boxes, expected in cases:
+            with self.subTest(name):
+                lines = [
+                    np.array([[x1, y1], [x2, y1], [x2, y2], [x1, y2]])
+                    for x1, y1, x2, y2 in boxes
+                ]
+                blocks = sorted(
+                    mit_merge_textlines(lines, width=1000, height=1000),
+                    key=lambda block: block.xyxy[1],
+                )
+                self.assertEqual([block.vertical for block in blocks], expected)
+                self.assertEqual([block.src_is_vertical for block in blocks], expected)
 
     def test_complete_blocks_and_coarse_masks_match_ysg_across_options(self) -> None:
         for oriented in (False, True):
