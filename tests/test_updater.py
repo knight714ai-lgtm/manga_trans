@@ -139,7 +139,7 @@ class UpdaterTests(unittest.TestCase):
 
     def test_backup_source_replaces_last_version_snapshot(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            root = Path(tmpdir)
+            root = Path(tmpdir).resolve()
             cache_dir = root / '.btrans_cache'
             _write_update_dirs(root, 'current')
             _write_update_root_files(root, 'current')
