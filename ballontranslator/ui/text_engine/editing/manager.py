@@ -37,7 +37,7 @@ from .commands import (
 from ..formatting.panel import FontFormatPanel
 from ballontranslator.utils.config import pcfg
 from ballontranslator.utils import shared
-from ballontranslator.utils.imgproc_utils import extract_ballon_region, get_block_mask
+from ballontranslator.utils.imgproc_utils import centered_bubble_frames, extract_ballon_region, get_block_mask
 from ballontranslator.utils.text_processing import half_len, seg_text, is_cjk
 from ballontranslator.utils.text_layout import layout_text
 
@@ -915,9 +915,23 @@ class SceneTextManager(QObject):
                 blkitem.setPlainText(text)
             if not blkitem.toPlainText().strip():
                 return None
+            blk = blkitem.blk
+            img = self.imgtrans_proj.img_array
+            grow_rects = []
+            # Only a fresh detection box may grow; saved boxes can be user edits.
+            # Koharu already detects bubbles, so its other blocks are free text.
+            if use_bubble_frame and not blk.bubble_layout and blk.angle == 0 \
+                    and blk.det_model != 'koharu' \
+                    and bounding_rect is not None and img is not None:
+                grow_rects = [QRectF(*frame) for frame in centered_bubble_frames(
+                    img, bounding_rect, blkitem.layout.max_font_size(to_px=True),
+                    blkitem.fontformat.line_spacing, len(blk.lines), blk.vertical,
+                    [item.absBoundingRect() for item in self.textblk_item_list if item is not blkitem],
+                )]
             fit_text_in_shape(blkitem, auto_size=pcfg.let_fntsize_flag == 0,
                               use_bubble_frame=use_bubble_frame,
-                              bounding_rect=QRectF(*bounding_rect) if bounding_rect is not None else None)
+                              bounding_rect=QRectF(*bounding_rect) if bounding_rect is not None else None,
+                              grow_rects=grow_rects)
             return True
 
         img = self.imgtrans_proj.img_array

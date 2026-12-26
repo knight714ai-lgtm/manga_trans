@@ -4,7 +4,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 import math
 import re
-from typing import Optional, TYPE_CHECKING
+from typing import Callable, Optional, Sequence, TYPE_CHECKING
 import unicodedata
 
 import numpy as np
@@ -291,12 +291,38 @@ def _ink_fits(item: 'TextBlkItem', rect: QRectF) -> bool:
     return annotations.isEmpty() or frame.contains(annotations)
 
 
+def _tightened_rect(rect: QRectF, vertical: bool, fits: Callable[[QRectF], bool]) -> QRectF:
+    """Shorten a frame around its center while its text still fits.
+
+    This evens out wrapped lines and keeps the selection box near the text.
+
+    >>> tight = _tightened_rect(QRectF(0, 0, 20, 100), True, lambda r: r.height() >= 40)
+    >>> 40 <= tight.height() < 41, tight.center().y()
+    (True, 50.0)
+    """
+    def shortened(length: float) -> QRectF:
+        cut = ((rect.height() if vertical else rect.width()) - length) / 2
+        return rect.adjusted(0, cut, 0, -cut) if vertical else rect.adjusted(cut, 0, -cut, 0)
+
+    low, high = 0., rect.height() if vertical else rect.width()
+    while high - low > 1.:
+        mid = (low + high) / 2
+        if fits(shortened(mid)):
+            high = mid
+        else:
+            low = mid
+    return shortened(high)
+
+
 def fit_text_in_shape(item: 'TextBlkItem', *, auto_size: bool, use_bubble_frame: bool = False,
-                      bounding_rect: Optional[QRectF] = None) -> FitResult:
+                      bounding_rect: Optional[QRectF] = None,
+                      grow_rects: Sequence[QRectF] = ()) -> FitResult:
     """Fit or lay out text in its flow area without rewriting text.
 
     Automatic sizing probes detached Qt layouts. Coarse descending probes avoid
     assuming monotonic fits in tapered bubbles, then refine the final interval.
+    Text that had to shrink may use one of ``grow_rects``, ordered by preference,
+    but never above its original size.
 
     >>> FitResult(8, False, True).below_readability_floor
     True
@@ -318,7 +344,7 @@ def fit_text_in_shape(item: 'TextBlkItem', *, auto_size: bool, use_bubble_frame:
         scratch.repaint_on_changed = False
         current_size = max(scratch.layout.max_font_size(to_px=True), .5)
 
-        def measure(size: float) -> bool:
+        def measure(size: float, rect: QRectF) -> bool:
             nonlocal current_size
             if abs(size - current_size) > .001:
                 scratch.setRelFontSize(size / current_size)
@@ -327,28 +353,40 @@ def fit_text_in_shape(item: 'TextBlkItem', *, auto_size: bool, use_bubble_frame:
                 scratch.setRect(rect, repaint=False)
             return _ink_fits(scratch, rect)
 
-        try:
-            maximum = max(.5, rect.height() if block.vertical else rect.width())
+        def largest_fit(rect: QRectF, limit: float = math.inf) -> float:
+            maximum = max(.5, min(limit, rect.height() if block.vertical else rect.width()))
             minimum = min(9., maximum)
-            chosen = minimum
             previous = maximum
             # Geometric probes also cover useful sizes on high-resolution pages.
             for size in np.geomspace(maximum, minimum, 1 if maximum == minimum else 9):
-                if measure(float(size)):
-                    chosen = float(size)
-                    low, high = chosen, previous
+                if measure(float(size), rect):
+                    low, high = float(size), previous
                     for _ in range(10):
                         if high - low < .1:
                             break
                         mid = (low + high) / 2
-                        if measure(mid):
+                        if measure(mid, rect):
                             low = mid
                         else:
                             high = mid
-                    chosen = low
-                    break
+                    return low
                 previous = float(size)
-            measure(chosen)
+            return minimum
+
+        try:
+            chosen = largest_fit(rect)
+            if chosen < original_size * .9:
+                grown = None
+                for candidate in grow_rects:
+                    size = largest_fit(candidate, original_size)
+                    if size > chosen:
+                        chosen, grown = size, candidate
+                    # Keeping the source line count beats a slightly larger font.
+                    if chosen >= original_size * .85:
+                        break
+                if grown is not None:
+                    rect = _tightened_rect(grown, block.vertical, lambda area: measure(chosen, area))
+            measure(chosen, rect)
             chosen = current_size
         finally:
             scratch.geometry_controller.release_render_resources()

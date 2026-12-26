@@ -810,7 +810,7 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
             self.tr('Measured fitting for all detectors'),
             self.tr(
                 'Fit text by measuring it inside the detected text box for non-Koharu detectors too, '
-                'including vertical text. May shrink text more than the legacy layout.'
+                'including vertical text. Text that would shrink may use the rest of its speech bubble.'
             ),
         )
         self.let_autolayout_measured_fit_checker.stateChanged.connect(

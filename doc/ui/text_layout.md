@@ -101,7 +101,10 @@ fitting for all detectors" is enabled, other detectors take that same measured
 fitting path (including vertical text and Run -> Rendering, which re-measures
 and scales their font size when Auto font size is active, overwriting manually
 adjusted sizes); otherwise they retain the image-based automatic layout during
-translation while render-only runs preserve their existing wrapping. Explicit current frames take precedence;
+translation while render-only runs preserve their existing wrapping. On that path a
+new detection box is only the source text, so text that would shrink may grow into
+its closed speech bubble (`centered_bubble_frames()`), up to its original size and
+clear of text already placed; saved boxes keep their frame. Explicit current frames take precedence;
 new detections use their associated bubble, or the rotated source frame if none
 was found. Automatic breaks remain derived Qt placements, preserving paragraphs,
 rich-text ranges and the paired translation editor.

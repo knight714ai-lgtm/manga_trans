@@ -1179,8 +1179,8 @@ Delete：删除选中的锚点。Escape：取消当前拖动。</translation>
     </message>
     <message>
         <location filename="../../ballontranslator/ui/configpanel.py" line="1126"/>
-        <source>Fit text by measuring it inside the detected text box for non-Koharu detectors too, including vertical text. May shrink text more than the legacy layout.</source>
-        <translation>非 Koharu 检测器也按检测到的文本框实际测量来调整文字大小，包括竖排文字。文字可能比旧版排版缩得更小。</translation>
+        <source>Fit text by measuring it inside the detected text box for non-Koharu detectors too, including vertical text. Text that would shrink may use the rest of its speech bubble.</source>
+        <translation>非 Koharu 检测器也按检测到的文本框实际测量来调整文字大小，包括竖排文字。放不下时会先利用对话框内的空间，再缩小文字。</translation>
     </message>
     <message>
         <location filename="../../ballontranslator/ui/configpanel.py" line="1400"/>

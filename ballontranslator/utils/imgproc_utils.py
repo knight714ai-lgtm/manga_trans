@@ -1,7 +1,7 @@
 import numpy as np
 import cv2
 import random
-from typing import List, Optional, Tuple, Union
+from typing import List, Optional, Sequence, Tuple, Union
 
 def smart_resize(src: np.ndarray, target_size, upscale_interpolation=cv2.INTER_LINEAR, downscale_interpolation=cv2.INTER_AREA):
     h, w = src.shape[:2]
@@ -339,6 +339,88 @@ def extract_ballon_region(img: np.ndarray, ballon_rect: List, show_process=False
     if cal_region_rect:
         return ballon_mask, (ballon_mask > 0).sum(), [x1, y1, x2, y2], cv2.boundingRect(ballon_mask)
     return ballon_mask, (ballon_mask > 0).sum(), [x1, y1, x2, y2]
+
+def centered_bubble_frames(
+    img: np.ndarray,
+    xywh: Sequence[float],
+    font_size: float,
+    line_spacing: float,
+    line_count: int,
+    vertical: bool,
+    occupied: Sequence[Sequence[float]] = (),
+) -> List[List[float]]:
+    """Return frames around a text box that stay inside its speech bubble.
+
+    The first frame keeps ``line_count`` lines and the next ones add a line each;
+    every frame is as long as the bubble allows. The source text box is painted
+    over with its background and the bubble is flood filled from there. Text
+    without a closed outline reaches the search window border and has no frames.
+    Frames also avoid the ``occupied`` xywh boxes of text that is already placed.
+
+    >>> page = np.full((300, 300, 3), 255, np.uint8)
+    >>> centered_bubble_frames(page, [140, 100, 20, 60], 20, 1.2, 1, True)
+    []
+    >>> _ = cv2.ellipse(page, (150, 130), (60, 90), 0, 0, 360, (0, 0, 0), 2)
+    >>> x, y, w, h = centered_bubble_frames(page, [140, 100, 20, 60], 20, 1.2, 1, True)[0]
+    >>> w == 20 and 120 < h < 180
+    True
+    """
+    x, y, w, h = xywh
+    font_size = float(font_size)
+    if font_size < 1 or min(w, h) < 1:
+        return []
+    im_h, im_w = img.shape[:2]
+    center_x, center_y = x + w / 2, y + h / 2
+    reach = max(4 * font_size, 0.6 * max(w, h))
+    left, top = max(0, int(x - reach)), max(0, int(y - reach))
+    right, bottom = min(im_w, int(x + w + reach)), min(im_h, int(y + h + reach))
+    seed = int(center_x) - left, int(center_y) - top
+    if not (0 <= seed[0] < right - left and 0 <= seed[1] < bottom - top):
+        return []
+
+    gray = cv2.cvtColor(img[top: bottom, left: right, :3], cv2.COLOR_RGB2GRAY)
+    pad = max(2, int(font_size * 0.12))
+    box = np.s_[
+        max(0, int(y) - top - pad): int(y + h) - top + pad,
+        max(0, int(x) - left - pad): int(x + w) - left + pad,
+    ]
+    background = int(np.bincount(gray[box].ravel(), minlength=256).argmax())
+    inside = (cv2.absdiff(gray, background) <= 24).astype(np.uint8)
+    inside[box] = 1
+    for ox, oy, ow, oh in occupied:
+        inside[
+            max(0, int(oy) - top): max(0, int(np.ceil(oy + oh)) - top),
+            max(0, int(ox) - left): max(0, int(np.ceil(ox + ow)) - left),
+        ] = 0
+    # Eroding closes small outline gaps and keeps text off the outline.
+    margin = max(3, int(round(font_size * 0.15)))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * margin + 1, 2 * margin + 1))
+    inside = cv2.erode(inside, kernel, borderType=cv2.BORDER_REPLICATE)
+    if not inside[seed[1], seed[0]]:
+        return []
+    cv2.floodFill(inside, None, seed, 2, flags=4)
+    inside = inside == 2
+    if inside[0].any() or inside[-1].any() or inside[:, 0].any() or inside[:, -1].any():
+        return []
+
+    if not vertical:
+        inside, seed = inside.T, seed[::-1]
+    frames = []
+    for count in range(max(1, line_count), max(1, line_count) + 3):
+        across = font_size * (1 + (count - 1) * max(1.0, line_spacing) * 1.05)
+        first, last = int(seed[0] - across / 2), int(np.ceil(seed[0] + across / 2))
+        if first < 0 or last > inside.shape[1]:
+            break
+        blocked = np.flatnonzero(~inside[:, first: last].all(axis=1))
+        before, after = blocked[blocked <= seed[1]], blocked[blocked >= seed[1]]
+        if len(before) == 0 or len(after) == 0:
+            break
+        along = 2 * min(seed[1] - before[-1], after[0] - seed[1]) - 1
+        if along < font_size:
+            break
+        size = (across, float(along)) if vertical else (float(along), across)
+        frames.append([center_x - size[0] / 2, center_y - size[1] / 2, *size])
+    return frames
 
 def square_pad_resize(img: np.ndarray, tgt_size: int):
     h, w = img.shape[:2]
