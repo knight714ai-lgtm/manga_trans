@@ -685,9 +685,8 @@ Delete：刪除選取的錨點。Escape：取消目前拖曳。</translation>
         <translation>編輯距離</translation>
     </message>
     <message>
-        <location filename="../../ballontranslator/ui/configpanel.py" line="912"/>
         <source>Dictionary Words...</source>
-        <translation>字典</translation>
+        <translation type="vanished">字典</translation>
     </message>
     <message>
         <location filename="../../ballontranslator/ui/configpanel.py" line="919"/>
@@ -1158,10 +1157,6 @@ Delete：刪除選取的錨點。Escape：取消目前拖曳。</translation>
         <translation type="vanished">啟動與更新</translation>
     </message>
     <message>
-        <source>Module Actions</source>
-        <translation type="vanished">模組管理</translation>
-    </message>
-    <message>
         <source>Max spelling difference in letters. Higher values search deeper but perform slower.</source>
         <translation type="vanished">允許的最大拼寫錯誤字元數。數值越大匹配範圍越廣，但搜索速度越慢。</translation>
     </message>
@@ -1204,6 +1199,51 @@ Delete：刪除選取的錨點。Escape：取消目前拖曳。</translation>
         <location filename="../../ballontranslator/ui/configpanel.py" line="1792"/>
         <source>Select Result Folder</source>
         <translation>選擇成品圖存放位置</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="706"/>
+        <source>Module Actions</source>
+        <translation>模型管理</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="707"/>
+        <source>Prepare</source>
+        <translation>載入</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="710"/>
+        <source>Unload</source>
+        <translation>卸載</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="719"/>
+        <source>Keyword Substitution</source>
+        <translation>關鍵字替換</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="720"/>
+        <source>Edit...</source>
+        <translation>編輯...</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="751"/>
+        <source>Image Saving</source>
+        <translation>圖片存檔</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="786"/>
+        <source>Download Mirrors</source>
+        <translation>下載鏡像</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="824"/>
+        <source>Fonts and Styles</source>
+        <translation>字型與樣式</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1074"/>
+        <source>Dictionary Words</source>
+        <translation>字典內容</translation>
     </message>
 </context>
 <context>

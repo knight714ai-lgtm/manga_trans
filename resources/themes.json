@@ -1,6 +1,8 @@
 {
     "eva-light": {
         "@borderColor": "#b3b6bf",
+        "@configDividerColor": "#d3d7e0",
+        "@configDescriptionColor": "#7d808a",
         "@qwidgetForegroundColor": "#5d5d5f",
         "@qwidgetBackgroundColor": "#ebeef5",
         "@widgetBackgroundColor": "#ebeef5",
@@ -16,6 +18,8 @@
     },
     "eva-dark": {
         "@borderColor": "#535671",
+        "@configDividerColor": "#393e4a",
+        "@configDescriptionColor": "#6f7a91",
         "@qwidgetForegroundColor": "#8e99b1",
         "@qwidgetBackgroundColor": "#282c34",
         "@widgetBackgroundColor": "#282c34",

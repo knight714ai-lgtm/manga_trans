@@ -8,10 +8,11 @@ from qtpy.QtWidgets import QAbstractButton, QLabel, QMessageBox, QPushButton, QH
 
 from ballontranslator.utils.config import pcfg
 from ballontranslator.utils.llm_profiles import LLMProfile, codex_thinking_options, image_model_choices, profile_by_id, split_image_model_selection
-from ballontranslator.utils.shared import LLM_PROFILE_EDITOR_WIDTH_SCALE, LLM_PROMPT_EDITOR_WIDTH
+from ballontranslator.utils.shared import CONFIG_CONTENT_MAX_WIDTH, CONFIG_CONTROL_WIDTH
 
 from .codex_account import CodexAccountController
 from .codex_sign_in import CodexSignInButton
+from .config_card import ConfigCard
 from .custom_widget import ParamComboBox, RefreshButton, ScrollBar
 from .misc import themed_icon_path
 from .module_parse_widgets import ParamWidget
@@ -42,12 +43,11 @@ class CodexSettingsPanel(QWidget):
         super().__init__(parent)
         self.setObjectName('CodexSettingsPanel')
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setMaximumWidth(LLM_PROMPT_EDITOR_WIDTH)
         self.profile: LLMProfile = profile_by_id(pcfg.module.llm_profiles, 'codex')
         self.account_controller = CodexAccountController.instance()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
+        layout.setSpacing(6)
         layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
@@ -55,7 +55,7 @@ class CodexSettingsPanel(QWidget):
         account_controls.setObjectName('CodexAccountControls')
         account_controls.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         account_row = QHBoxLayout(account_controls)
-        account_row.setContentsMargins(0, 0, 0, 0)
+        account_row.setContentsMargins(0, 8, 0, 8)
         account_row.setSpacing(12)
         self.account_status = _AccountStatusLabel(account_controls)
         self.account_status.setObjectName('ParamFieldLabel')
@@ -73,7 +73,9 @@ class CodexSettingsPanel(QWidget):
             account_row.addWidget(button)
             self.account_buttons[action] = button
         account_row.addStretch()
-        layout.addWidget(account_controls)
+        account_card = ConfigCard(self)
+        account_card.vlayout.addWidget(account_controls)
+        layout.addWidget(account_card)
 
         self.refresh_button = RefreshButton(self)
         self.refresh_button.setAccessibleName(self.tr('Refresh models'))
@@ -156,14 +158,16 @@ class CodexSettingsPanel(QWidget):
             widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
             for editor in widget.param_widgets.values():
                 if isinstance(editor, ParamComboBox):
-                    editor.setFixedWidth(round(editor.width() * LLM_PROFILE_EDITOR_WIDTH_SCALE))
+                    editor.setFixedWidth(CONFIG_CONTROL_WIDTH)
             for row in widget.param_rows.values():
                 if len(row) > 1:
                     row[0].setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.param_widgets = {**models.param_widgets, **requests.param_widgets}
         for key in ('prompt', 'vision_prompt', 'image_prompt'):
             editor = self.param_widgets[key]
-            editor.setFixedWidth(LLM_PROMPT_EDITOR_WIDTH)
+            editor.setMinimumWidth(CONFIG_CONTROL_WIDTH)
+            editor.setMaximumWidth(CONFIG_CONTENT_MAX_WIDTH)
+            requests.param_rows[key][0].layout().setAlignment(editor, Qt.AlignmentFlag(0))
             editor.scrollbar_v = ScrollBar(Qt.Orientation.Vertical, editor, fadeout=False, hover_style=True)
             editor.scrollbar_h = ScrollBar(Qt.Orientation.Horizontal, editor, fadeout=False, hover_style=True)
         models.paramwidget_edited.connect(self.onSettingEdited)
@@ -172,9 +176,8 @@ class CodexSettingsPanel(QWidget):
         for title, section in ((self.tr('Models'), models),
                                (self.tr('Request settings'), requests)):
             heading = QLabel(title, self)
-            font = heading.font()
-            font.setBold(True)
-            heading.setFont(font)
+            heading.setObjectName('ConfigCardTitle')
+            layout.addSpacing(12)
             if section is models:
                 model_heading = QHBoxLayout()
                 model_heading.addWidget(heading)
@@ -183,7 +186,11 @@ class CodexSettingsPanel(QWidget):
                 layout.addLayout(model_heading)
             else:
                 layout.addWidget(heading)
-            layout.addWidget(section)
+            section.layout().setContentsMargins(0, 10, 0, 12)
+            section.param_layout.setVerticalSpacing(10)
+            card = ConfigCard(self)
+            card.vlayout.addWidget(section)
+            layout.addWidget(card)
 
         self.account_controller.changed.connect(self.refreshAccount)
         self.account_controller.catalog_changed.connect(self.onCatalogChanged)

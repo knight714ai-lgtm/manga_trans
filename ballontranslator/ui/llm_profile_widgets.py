@@ -40,7 +40,7 @@ from .llm_modality import (
 )
 from .misc import themed_icon_path
 from .module_parse_widgets import ParamWidget, SecretParamWidget
-from ballontranslator.utils.shared import LLM_PROFILE_EDITOR_WIDTH_SCALE, LLM_PROMPT_EDITOR_WIDTH, size2width
+from ballontranslator.utils.shared import CONFIG_CONTENT_MAX_WIDTH, CONFIG_CONTROL_WIDTH, LLM_PROFILE_EDITOR_WIDTH_SCALE, size2width
 from ballontranslator.utils.config import pcfg
 from ballontranslator.utils.llm_profiles import (
     LLM_INPAINT_KEY,
@@ -262,13 +262,12 @@ class ProfileDetailsWidget(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.param_widgets = {}
         self._param_owners = {}
-        self._param_groups = []
         self.section_widgets = {}
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
-        layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         self._addParamWidget(layout, common_params, scrollWidget, self)
         for section_key, (title, params) in sections.items():
@@ -298,48 +297,25 @@ class ProfileDetailsWidget(QWidget):
             section_layout.addWidget(header_widget, 0, Qt.AlignmentFlag.AlignHCenter)
             self._addParamWidget(section_layout, params, scrollWidget, section)
             self.section_widgets[section_key] = section
-            layout.addWidget(section, 0, Qt.AlignmentFlag.AlignLeft)
-        self._alignParamColumns()
+            layout.addWidget(section)
 
     def _addParamWidget(self, layout: QVBoxLayout, params: dict, scrollWidget: QWidget, parent: QWidget) -> None:
-        param_widget = ParamWidget(params, scrollWidget=scrollWidget, parent=parent)
+        param_widget = ParamWidget(params, scrollWidget=scrollWidget, spaced_fields=True, parent=parent)
         param_widget.layout().setContentsMargins(0, 0, 0, 0)
         param_widget.paramwidget_edited.connect(self.paramwidget_edited.emit)
-        self._param_groups.append(param_widget)
         for key, editor in param_widget.param_widgets.items():
             self.param_widgets[key] = editor
             self._param_owners[key] = param_widget
             if isinstance(editor, QPlainTextEdit):
-                editor.setFixedWidth(LLM_PROMPT_EDITOR_WIDTH)
+                editor.setMinimumWidth(CONFIG_CONTROL_WIDTH)
+                editor.setMaximumWidth(CONFIG_CONTENT_MAX_WIDTH)
+                param_widget.param_rows[key][0].layout().setAlignment(editor, Qt.AlignmentFlag(0))
             elif isinstance(editor, (QLineEdit, ParamComboBox)):
                 _widen_profile_editor(editor)
-        layout.addWidget(param_widget, 0, Qt.AlignmentFlag.AlignLeft)
-
-    def _alignParamColumns(self):
-        prompt_width = max(
-            (
-                self.param_widgets[key].minimumWidth()
-                for key in ('prompt', 'vision_prompt', 'image_prompt')
-                if key in self.param_widgets
-            ),
-            default=0,
-        )
-        for group in self._param_groups:
-            inline_rows = [row for row in group.param_rows.values() if len(row) > 1]
-            inline_editors = [
-                editor
-                for editor in group.param_widgets.values()
-                if isinstance(editor, (QLineEdit, ParamComboBox))
-            ]
-            if not inline_rows or not inline_editors:
-                continue
-            spacing = max(0, group.param_layout.horizontalSpacing())
-            # Preserve editor widths and align their right edge with the full-width prompt.
-            label_width = max(
-                max(row[0].sizeHint().width() for row in inline_rows),
-                prompt_width - max(editor.width() for editor in inline_editors) - spacing,
-            )
-            group.param_layout.setColumnMinimumWidth(0, label_width)
+        for row in param_widget.param_rows.values():
+            if len(row) > 1:
+                row[0].setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(param_widget)
 
     def setParamVisible(self, param_key: str, visible: bool):
         owner = self._param_owners.get(param_key)
@@ -377,7 +353,7 @@ class ProfileCardWidget(QGroupBox):
         self.setTitle(profile.name)
         self.setToolTip(self.tr('Double click the name to edit. Right click for profile actions.'))
         self.scrollWidget = scrollWidget
-        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         self._name_editing = False
         self._model_editing = False
         self._vision_model_editing = False
@@ -1601,7 +1577,7 @@ class LLMProfilesWidget(QWidget):
         self.rows = {}
         self._selected_profile_ids = self._currentSelectedProfileIds()
         self.layout = QVBoxLayout(self)
-        self.layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.layout.setContentsMargins(0, 0, 0, 0)
         self.layout.setSpacing(14)
         self.actions_layout = QHBoxLayout()
@@ -1632,7 +1608,7 @@ class LLMProfilesWidget(QWidget):
         self.actions_layout.addWidget(self.filter_edit)
         self.layout.addLayout(self.actions_layout)
         self.rows_layout = QVBoxLayout()
-        self.rows_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.rows_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.rows_layout.setSpacing(12)
         self.layout.addLayout(self.rows_layout)
         self.restore_btn.clicked.connect(self.restoreBuiltins)

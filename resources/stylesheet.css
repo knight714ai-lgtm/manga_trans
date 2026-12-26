@@ -58,6 +58,7 @@ CustomGV {
 
 ConfigTable {
     border: none;
+    outline: none;
     background-color: @widgetBackgroundColor;
     padding: 6px;
 }
@@ -91,8 +92,25 @@ QLabel#ConfigPanelTitle {
     font-weight: normal;
 }
 
-ConfigTable::item,
 ConfigTable::branch {
+    background-color: @widgetBackgroundColor;
+}
+
+ConfigTable::item {
+    border: none;
+    border-radius: 6px;
+    padding-left: 10px;
+    background-color: @widgetBackgroundColor;
+}
+
+ConfigTable::item:hover {
+    background-color: rgba(30, 147, 229, 12%);
+}
+
+ConfigTable::item:has-children,
+ConfigTable::item:has-children:hover {
+    color: @configDescriptionColor;
+    padding-bottom: 5px;
     background-color: @widgetBackgroundColor;
 }
 
@@ -106,7 +124,10 @@ ConfigTable::item:selected:!active {
 QStackedWidget#ConfigContent,
 QScrollArea#ConfigContentScrollArea,
 QWidget#ConfigContentViewport,
-QWidget#ConfigContentScrollContent,
+QWidget#ConfigContentScrollContent {
+    background-color: @emptyContentBackgroundColor;
+}
+
 QWidget#CodexSettingsPanel,
 QWidget#CodexAccountControls,
 QWidget#CodexModelSettings,
@@ -114,8 +135,73 @@ QWidget#CodexRequestSettings,
 QWidget#ConfigContentScrollContent Widget,
 QWidget#ConfigContentScrollContent QLabel,
 QWidget#ConfigContentScrollContent QCheckBox,
-QWidget#ConfigContentScrollContent QWidget#ParamLabelAboveRow {
-    background-color: @emptyContentBackgroundColor;
+QWidget#ConfigContentScrollContent QWidget#ParamLabelAboveRow,
+QWidget#ConfigContentScrollContent QWidget#ConfigInlineRow {
+    background-color: transparent;
+}
+
+QLabel#ConfigPageTitle {
+    font-size: 20px;
+    font-weight: bold;
+}
+
+QLabel#ConfigCardTitle {
+    font-size: 13px;
+    font-weight: bold;
+}
+
+QFrame#ConfigCard {
+    border: 1px solid @configDividerColor;
+    border-radius: 8px;
+    background-color: @widgetBackgroundColor;
+}
+
+QFrame#ConfigCardGroup {
+    border: none;
+    background-color: transparent;
+}
+
+QWidget#ConfigRow {
+    min-height: 28px;
+    border: none;
+    background-color: transparent;
+}
+
+QWidget#ConfigRow[divided="true"] {
+    border-top: 1px solid @configDividerColor;
+}
+
+QLabel#ConfigRowName {
+    font-size: 13px;
+}
+
+QLabel#ConfigRowDescription {
+    font-size: 12px;
+    color: @configDescriptionColor;
+}
+
+QWidget#ConfigContentScrollContent QCheckBox#ConfigSwitch {
+    spacing: 0px;
+}
+
+QWidget#ConfigContentScrollContent QCheckBox#ConfigSwitch::indicator {
+    width: 34px;
+    height: 18px;
+    border: none;
+    background-color: transparent;
+    image: url(resources/icons/switch_off.svg);
+}
+
+QWidget#ConfigContentScrollContent QCheckBox#ConfigSwitch::indicator:checked {
+    image: url(resources/icons/switch_on.svg);
+}
+
+QWidget#ConfigContentScrollContent QCheckBox#ConfigSwitch::indicator:disabled {
+    image: url(resources/icons/switch_off_disabled.svg);
+}
+
+QWidget#ConfigContentScrollContent QCheckBox#ConfigSwitch::indicator:checked:disabled {
+    image: url(resources/icons/switch_on_disabled.svg);
 }
 
 QWidget#ConfigContentScrollContent QLineEdit,
@@ -256,12 +342,8 @@ QWidget#ConfigContentScrollContent QListWidget#SpellCheckDictionaryList::indicat
     background-color: @emptyContentBackgroundColor;
 }
 
-QWidget#ConfigContentScrollContent QPushButton,
-QWidget#ConfigContentScrollContent QLabel#TorchInfoLabel {
-    font-size: 13px;
-}
-
 QWidget#ConfigContentScrollContent QPushButton {
+    font-size: 13px;
     min-height: 26px;
     max-height: 26px;
     height: 26px;
@@ -271,18 +353,6 @@ QWidget#ConfigContentScrollContent QPushButton {
 
 QWidget#ConfigContentScrollContent NoBorderPushBtn {
     border: none;
-}
-
-QWidget#ConfigContentScrollContent QWidget#ConfigInlineRow {
-    background-color: @emptyContentBackgroundColor;
-}
-
-QWidget#ConfigContentScrollContent QWidget#PipelineModuleOptions {
-    background-color: @emptyContentBackgroundColor;
-}
-
-QWidget#ConfigContentScrollContent QCheckBox#PipelineModuleActionCheckBox {
-    font-size: 13px;
 }
 
 QWidget#ConfigContentScrollContent QRadioButton#ConfigLetterCaseOption {

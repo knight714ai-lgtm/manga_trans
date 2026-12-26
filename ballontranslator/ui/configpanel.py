@@ -1,19 +1,20 @@
 import os
 import sys
-from typing import List, Optional, Union, Tuple
+from typing import List, Optional
 
 from qtpy.QtWidgets import (
     QApplication, QPushButton, QLayout, QGridLayout, QHBoxLayout, QVBoxLayout,
-    QTreeView, QWidget, QLabel, QSizePolicy, QSpacerItem, QCheckBox,
+    QTreeView, QWidget, QLabel, QSizePolicy,
     QSplitter, QScrollArea, QLineEdit, QStackedWidget, QMessageBox,
     QListWidget, QSpinBox, QProgressDialog, QFileDialog, QListWidgetItem,
     QDialog, QAbstractItemView, QButtonGroup, QRadioButton,
     QFrame,
 )
 from qtpy.QtCore import Qt, Signal, QSize, QItemSelection, QSignalBlocker, QTimer
-from qtpy.QtGui import QStandardItem, QStandardItemModel, QMouseEvent, QFont, QIntValidator, QValidator, QFocusEvent
+from qtpy.QtGui import QStandardItem, QStandardItemModel, QMouseEvent, QIntValidator, QValidator, QFocusEvent
 
-from .custom_widget import ConfigComboBox, NoBorderPushBtn, ScrollBar, Widget
+from .config_card import ConfigCard, config_combobox, config_switch
+from .custom_widget import ScrollBar, Widget
 from ballontranslator.utils import shared
 from ballontranslator.utils.config import OCRTextPostprocess, pcfg
 from ballontranslator.utils.version import APP_VERSION
@@ -25,12 +26,9 @@ from ballontranslator.utils.network_mirrors import (
     mirror_to_display,
 )
 from ballontranslator.utils.shared import (
-    CONFIG_COMBOBOX_LONG,
-    CONFIG_COMBOBOX_MIDEAN,
-    CONFIG_COMBOBOX_SHORT,
     CONFIG_CONTENT_MARGIN,
-    CONFIG_CONTENT_MARGINS,
-    CONFIG_FONTSIZE_CONTENT,
+    CONFIG_CONTENT_MAX_WIDTH,
+    CONFIG_CONTROL_WIDTH,
     CONFIG_FONTSIZE_TABLE,
     LEGACY_FONTS,
     ON_MACOS,
@@ -51,7 +49,6 @@ from ballontranslator.ui.spellcheck import DICTIONARY_URLS, SpellCheckManager, D
 
 
 LAYOUT_SET_MINIMUM_SIZE = getattr(getattr(QLayout, 'SizeConstraint', QLayout), 'SetMinimumSize')
-PUSHBTN_FIXED_HEIGHT = 32
 SECTION_ALIASES = {
     'startup': 'application',
     'save': 'application',
@@ -123,19 +120,6 @@ class PercentageLineEdit(QLineEdit):
             self.finish_edited.emit(text)
 
         return super().focusOutEvent(e)
-
-
-class ConfigTextLabel(QLabel):
-    def __init__(self, text: str, fontsize: int, font_weight: int = None, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
-        self.setText(text)
-        font = self.font()
-        if font_weight is not None:
-            font.setWeight(font_weight)
-        font.setPointSizeF(fontsize)
-        self.setFont(font)
-        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
-        self.setOpenExternalLinks(True)
 
 
 class FontExcludeDialog(OutsideClickFramelessMixin, QDialog):
@@ -375,166 +359,44 @@ class FontExcludeDialog(OutsideClickFramelessMixin, QDialog):
         )
 
 
-class ConfigSubBlock(Widget):
-    def __init__(self, widget: Union[QWidget, QLayout], name: str = None, discription: str = None,
-    vertical_layout=True, insert_stretch: bool = False, content_margins = (0, 0, 0, 0), fnt_size=None,
-    tooltip: str = None) -> None:
-        super().__init__()
-        if vertical_layout:
-            layout = QVBoxLayout(self)
-        else:
-            layout = QHBoxLayout(self)
-        layout.setContentsMargins(*content_margins)
-
-        tooltip = tooltip or discription
-        self.name_label = None
-        self.description_label = None
-        if tooltip is None and isinstance(widget, QWidget):
-            tooltip = widget.toolTip()
-        if fnt_size is None:
-            fnt_size = CONFIG_FONTSIZE_CONTENT
-            if discription is not None:
-                fnt_size = CONFIG_FONTSIZE_CONTENT-2
-        if name is not None:
-            textlabel = ConfigTextLabel(name, fnt_size, QFont.Weight.Normal)
-            self.name_label = textlabel
-            if tooltip:
-                textlabel.setToolTip(tooltip)
-            layout.addWidget(textlabel)
-        if discription is not None:
-            description_label = ConfigTextLabel(discription, fnt_size)
-            self.description_label = description_label
-            if tooltip:
-                description_label.setToolTip(tooltip)
-            layout.addWidget(description_label)
-        if insert_stretch:
-            layout.insertStretch(-1)
-        if isinstance(widget, QWidget):
-            if tooltip and not widget.toolTip():
-                widget.setToolTip(tooltip)
-            layout.addWidget(widget)
-        else:
-            layout.addLayout(widget)
-        self.widget = widget
-
-
-def combobox_with_label(sel: List[str], name: str, discription: str = None, vertical_layout: bool = False, target_block: QWidget = None, fix_size: bool = True, parent: QWidget = None, insert_stretch: bool = False) -> Tuple[ConfigComboBox, QWidget]:
-    combox = ConfigComboBox(fix_size=fix_size, scrollWidget=parent)
-    combox.addItems(sel)
-    if discription:
-        combox.setToolTip(discription)
-    if target_block is None:
-        sublock = ConfigSubBlock(
-            combox,
-            name,
-            discription,
-            vertical_layout=vertical_layout,
-            insert_stretch=insert_stretch,
-            fnt_size=CONFIG_FONTSIZE_CONTENT,
-        )
-        for label in (sublock.name_label, sublock.description_label):
-            if label is not None:
-                font = label.font()
-                font.setPixelSize(CONFIG_FONTSIZE_CONTENT)
-                label.setFont(font)
-        sublock.layout().setAlignment(Qt.AlignmentFlag.AlignLeft)
-        sublock.layout().setSpacing(12)
-        return combox, sublock
-    else:
-        layout = target_block.layout()
-        layout.addSpacing(12)
-        textlabel = ConfigTextLabel(name, CONFIG_FONTSIZE_CONTENT, QFont.Weight.Normal)
-        font = textlabel.font()
-        font.setPixelSize(CONFIG_FONTSIZE_CONTENT)
-        textlabel.setFont(font)
-        if discription:
-            textlabel.setToolTip(discription)
-        layout.addWidget(textlabel)
-        layout.addWidget(combox)
-        return combox, target_block
-    
-def checkbox_with_label(
-    name: str,
-    discription: Optional[str] = None,
-    target_block: Optional[ConfigSubBlock] = None,
-) -> Tuple[QCheckBox, ConfigSubBlock]:
-    checkbox = QCheckBox()
-    checkbox.setObjectName('ConfigCheckBox')
-    if discription is not None:
-        checkbox.setToolTip(discription)
-
-    if target_block is None:
-        sublock = ConfigSubBlock(
-            checkbox,
-            name,
-            vertical_layout=False,
-            tooltip=discription,
-        )
-        font = sublock.name_label.font()
-        font.setPixelSize(CONFIG_FONTSIZE_CONTENT)
-        sublock.name_label.setFont(font)
-        sublock.layout().removeWidget(checkbox)
-        sublock.layout().insertWidget(0, checkbox)
-        sublock.layout().addItem(QSpacerItem(0, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding))
-        target_block = sublock
-    return checkbox, target_block
-    
-
-
 class ConfigBlock(Widget):
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
+    """One settings page: a heading followed by titled cards.
+
+    >>> issubclass(ConfigBlock, QWidget)
+    True
+    """
+
+    def __init__(self, title: str, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
         self.vlayout = QVBoxLayout(self)
         self.vlayout.setContentsMargins(0, 0, 0, 0)
-        self.vlayout.setSpacing(CONFIG_CONTENT_MARGIN)
-        self.vlayout.setSizeConstraint(LAYOUT_SET_MINIMUM_SIZE)
-        self.setContentsMargins(0, 0, 0, 0)
-        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
+        self.vlayout.setSpacing(0)
+        self.setMaximumWidth(CONFIG_CONTENT_MAX_WIDTH)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        title_label = QLabel(title, self)
+        title_label.setObjectName('ConfigPageTitle')
+        self.vlayout.addWidget(title_label)
+        self.body_layout = QVBoxLayout()
+        self.body_layout.setSpacing(0)
+        self.vlayout.addLayout(self.body_layout)
+        # Wrapped descriptions make the size hint too tall; keep the slack below the cards.
+        self.vlayout.addStretch(1)
 
-    def addLineEdit(
-        self,
-        name: Optional[str] = None,
-        discription: Optional[str] = None,
-        vertical_layout: bool = False,
-    ) -> Tuple[QLineEdit, ConfigSubBlock]:
-        le = QLineEdit()
-        le.setFixedWidth(CONFIG_COMBOBOX_MIDEAN)
-        le.setFixedHeight(30)
-        sublock = ConfigSubBlock(le, name, discription, vertical_layout)
-        if sublock.name_label is not None:
-            font = sublock.name_label.font()
-            font.setPixelSize(CONFIG_FONTSIZE_CONTENT)
-            sublock.name_label.setFont(font)
-        if vertical_layout is False:
-            sublock.layout().addItem(QSpacerItem(0, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding))
-        self.addSublock(sublock)
-        sublock.layout().setSpacing(12)
-        return le, sublock
+    def addCard(self, title: str = '') -> ConfigCard:
+        self.body_layout.addSpacing(18 if title else 14)
+        if title:
+            title_label = QLabel(title, self)
+            title_label.setObjectName('ConfigCardTitle')
+            self.body_layout.addWidget(title_label)
+            self.body_layout.addSpacing(6)
+        card = ConfigCard(self)
+        self.body_layout.addWidget(card)
+        return card
 
-    def addSublock(self, sublock: ConfigSubBlock):
-        self.vlayout.addWidget(sublock)
-
-    def addCombobox(self, sel: List[str], name: str, discription: str = None, vertical_layout: bool = False, target_block: QWidget = None, fix_size: bool = True) -> Tuple[ConfigComboBox, QWidget]:
-        combox, sublock = combobox_with_label(sel, name, discription, vertical_layout, target_block, fix_size, parent=self)
-        if target_block is None:
-            self.addSublock(sublock)
-        return combox, sublock
-
-    def addBlockWidget(self, widget: Union[QWidget, QLayout], name: str = None, discription: str = None, vertical_layout: bool = False) -> ConfigSubBlock:
-        sublock = ConfigSubBlock(widget, name, discription, vertical_layout)
-        self.addSublock(sublock)
-        return sublock
-
-    def addCheckBox(
-        self,
-        name: str,
-        discription: Optional[str] = None,
-        target_block: Optional[ConfigSubBlock] = None,
-    ) -> Tuple[QCheckBox, ConfigSubBlock]:
-        checkbox, sublock = checkbox_with_label(name, discription, target_block)
-        if target_block is None:
-            self.addSublock(sublock)
-        return checkbox, sublock
+    def addPanel(self, panel: QWidget) -> None:
+        """Add a page body that lays out its own cards."""
+        self.body_layout.addSpacing(14)
+        self.body_layout.addWidget(panel)
 
 
 class ConfigContent(QStackedWidget):
@@ -563,11 +425,16 @@ class ConfigContent(QStackedWidget):
         scroll_content.setObjectName('ConfigContentScrollContent')
         scroll_content.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         scroll_layout = QHBoxLayout(scroll_content)
-        scroll_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         scroll_layout.setSizeConstraint(LAYOUT_SET_MINIMUM_SIZE)
-        scroll_layout.setContentsMargins(*CONFIG_CONTENT_MARGINS)
-        scroll_layout.addWidget(block, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        scroll_layout.addStretch()
+        scroll_layout.setContentsMargins(
+            CONFIG_CONTENT_MARGIN,
+            CONFIG_CONTENT_MARGIN - 4,
+            CONFIG_CONTENT_MARGIN,
+            CONFIG_CONTENT_MARGIN,
+        )
+        # The page fills narrow windows; the spacer only takes what its maximum width leaves.
+        scroll_layout.addWidget(block, 1000)
+        scroll_layout.addStretch(1)
         scroll_area.setWidget(scroll_content)
         self.addWidget(scroll_area)
         self.section_index[section_key] = self.count() - 1
@@ -612,7 +479,7 @@ class TableItem(QStandardItem):
     def __init__(self, text, fontsize, section_key: str = None):
         super().__init__()
         font = self.font()
-        font.setPointSizeF(fontsize)
+        font.setPixelSize(fontsize)
         self.setFont(font)
         self.setText(text)
         self.setEditable(False)
@@ -633,7 +500,8 @@ class TreeModel(QStandardItemModel):
         if role == Qt.ItemDataRole.SizeHintRole:
             size = QSize()
             item = self.itemFromIndex(index)
-            size.setHeight(item.font().pointSize() + 14)
+            extra_height = 26 if item.hasChildren() else 20
+            size.setHeight(item.font().pixelSize() + extra_height)
             return size
         else:
             return super().data(index, role)
@@ -648,14 +516,18 @@ class ConfigTable(QTreeView):
         self.setModel(treeModel)
         self.selected: TableItem = None
         self.setHeaderHidden(True)
-        self.setMinimumWidth(190)
+        self.setMinimumWidth(180)
         self.setMaximumWidth(240)
+        self.setIndentation(0)
+        self.setRootIsDecorated(False)
+        self.setItemsExpandable(False)
         self.section_items = {}
 
     def addHeader(self, header: str) -> TableItem:
         rootNode = self.model().invisibleRootItem()
-        ti = TableItem(header, CONFIG_FONTSIZE_TABLE)
+        ti = TableItem(header, CONFIG_FONTSIZE_TABLE - 1)
         ti.setSelectable(False)
+        ti.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
         rootNode.appendRow(ti)
         return ti
 
@@ -739,7 +611,7 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
         if ON_MACOS:
             self.windowEffect.removeShadowEffect(self.winId())
         self.resize(900, 720)
-        self.setMinimumSize(720, 520)
+        self.setMinimumSize(760, 520)
         self.configTable = ConfigTable()
         self.configTable.section_pressed.connect(self.showSection)
         self.configContent = ConfigContent()
@@ -758,680 +630,22 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
         applicationConfigPanel = self.addConfigBlock(label_application, generalTableItem, 'application')
         typesettingConfigPanel = self.addConfigBlock(label_typesetting, generalTableItem, 'typesetting')
         spellcheckConfigPanel = self.addConfigBlock(label_spellcheck, generalTableItem, 'spellcheck')
-        
-        pipeline_options = QWidget()
-        pipeline_options.setObjectName('PipelineModuleOptions')
-        pipeline_options.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        pipeline_options_layout = QVBoxLayout(pipeline_options)
-        pipeline_options_layout.setContentsMargins(0, 0, 0, 0)
-        pipeline_options_layout.setSpacing(CONFIG_CONTENT_MARGIN)
 
-        torch_status_row = QWidget()
-        torch_status_row.setObjectName('ConfigInlineRow')
-        torch_status_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        torch_status_layout = QHBoxLayout(torch_status_row)
-        torch_status_layout.setContentsMargins(0, 0, 0, 0)
-        torch_status_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        torch_label = QLabel(self.tr('Torch'))
-        torch_label.setObjectName('TorchInfoLabel')
-        torch_status_layout.addWidget(torch_label)
-        self.torch_status_label = QLabel()
-        self.torch_status_label.setObjectName('TorchInfoLabel')
-        torch_status_layout.addWidget(self.torch_status_label)
-        torch_status_layout.addStretch()
-        self.reinstall_torch_btn = QPushButton(parent=self)
-        self.reinstall_torch_btn.clicked.connect(self.reinstall_torch)
-        torch_status_layout.addWidget(self.reinstall_torch_btn)
-        pipeline_options_layout.addWidget(torch_status_row)
-        self.refreshTorchStatus()
-
-        self.empty_runcache_checker = QCheckBox(self.tr('Empty cache after RUN'))
-        self.empty_runcache_checker.setObjectName('PipelineModuleActionCheckBox')
-        self.empty_runcache_checker.setToolTip(
-            self.tr('Empty cache after RUN to save memory.')
-        )
-        pipeline_options_layout.addWidget(self.empty_runcache_checker)
-        self.empty_runcache_checker.stateChanged.connect(self.on_runcache_changed)
-        self.package_auto_install_checker = QCheckBox(
-            self.tr('Auto install missing packages')
-        )
-        self.package_auto_install_checker.setObjectName(
-            'PipelineModuleActionCheckBox'
-        )
-        self.package_auto_install_checker.setToolTip(
-            self.tr(
-                'Install missing Python packages automatically when a selected '
-                'module requires them.'
-            )
-        )
-        self.package_auto_install_checker.stateChanged.connect(self.on_package_auto_install_changed)
-        pipeline_options_layout.addWidget(self.package_auto_install_checker)
-
-        module_actions = QWidget()
-        module_actions.setObjectName('ConfigInlineRow')
-        module_actions.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        module_actions_layout = QHBoxLayout(module_actions)
-        module_actions_layout.setContentsMargins(0, 0, 0, 0)
-        module_actions_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self.prepare_modules_btn = QPushButton(parent=self)
-        self.prepare_modules_btn.setText(self.tr('Prepare Selected Modules'))
-        self.prepare_modules_btn.clicked.connect(self.prepare_selected_modules)
-        self.prepare_modules_btn.setFixedHeight(PUSHBTN_FIXED_HEIGHT)
-        module_actions_layout.addWidget(self.prepare_modules_btn)
-        self.unload_model_btn = QPushButton(parent=self)
-        self.unload_model_btn.setText(self.tr('Unload All Models'))
-        self.unload_model_btn.clicked.connect(self.unload_models)
-        self.unload_model_btn.setFixedHeight(PUSHBTN_FIXED_HEIGHT)
-        module_actions_layout.addWidget(self.unload_model_btn)
-        pipeline_options_layout.addWidget(module_actions)
-
-        self.replaceOCRkeywordBtn = NoBorderPushBtn(
-            self.tr('Keyword substitution for source text'),
-            self,
-        )
-        self.replaceOCRkeywordBtn.setFixedWidth(CONFIG_COMBOBOX_LONG)
-        self.replaceOCRkeywordBtn.clicked.connect(self.show_OCR_keyword_window)
-        pipeline_options_layout.addWidget(self.replaceOCRkeywordBtn)
-        self.replacePreMTkeywordBtn = NoBorderPushBtn(
-            self.tr('Keyword substitution for machine translation source text'),
-            self,
-        )
-        self.replacePreMTkeywordBtn.setFixedWidth(CONFIG_COMBOBOX_LONG)
-        self.replacePreMTkeywordBtn.clicked.connect(
-            self.show_pre_MT_keyword_window
-        )
-        pipeline_options_layout.addWidget(self.replacePreMTkeywordBtn)
-        self.replaceMTkeywordBtn = NoBorderPushBtn(
-            self.tr('Keyword substitution for machine translation'),
-            self,
-        )
-        self.replaceMTkeywordBtn.setFixedWidth(CONFIG_COMBOBOX_LONG)
-        self.replaceMTkeywordBtn.clicked.connect(self.show_MT_keyword_window)
-        pipeline_options_layout.addWidget(self.replaceMTkeywordBtn)
-        pipelineConfigPanel.vlayout.addWidget(pipeline_options)
+        self._setup_pipeline_page(pipelineConfigPanel)
         self.llm_profiles_panel = LLMProfilesWidget(scrollWidget=self)
-        llmProfileConfigPanel.addBlockWidget(self.llm_profiles_panel)
+        llmProfileConfigPanel.addPanel(self.llm_profiles_panel)
         self.codex_panel = CodexSettingsPanel(scrollWidget=self)
-        codexConfigPanel.addBlockWidget(self.codex_panel)
-
-        update_status_widget = QWidget()
-        update_status_widget.setObjectName('ConfigInlineRow')
-        update_status_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        update_status_layout = QHBoxLayout(update_status_widget)
-        update_status_layout.setContentsMargins(0, 0, 0, 0)
-        update_status_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self.current_version_label = ConfigTextLabel(
-            self.tr('Current version: ') + APP_VERSION,
-            CONFIG_FONTSIZE_CONTENT,
-            QFont.Weight.Normal,
-        )
-        self.latest_version_label = ConfigTextLabel(
-            self.tr('Latest version: ') + self.tr('Not checked'),
-            CONFIG_FONTSIZE_CONTENT,
-            QFont.Weight.Normal,
-        )
-        for label in (self.current_version_label, self.latest_version_label):
-            font = label.font()
-            font.setPixelSize(CONFIG_FONTSIZE_CONTENT)
-            label.setFont(font)
-        self.check_update_btn = QPushButton(parent=self)
-        self.check_update_btn.setText(self.tr('Check update'))
-        self.check_update_btn.clicked.connect(self.check_update)
-        self.check_update_btn.setFixedHeight(PUSHBTN_FIXED_HEIGHT)
-
-        update_status_layout.addWidget(self.current_version_label)
-        update_status_layout.addSpacing(24)
-        update_status_layout.addWidget(self.latest_version_label)
-        update_status_layout.addSpacing(24)
-        update_status_layout.addWidget(self.check_update_btn)
-        applicationConfigPanel.addBlockWidget(update_status_widget)
-
-        self.open_on_startup_checker, _ = applicationConfigPanel.addCheckBox(self.tr('Reopen last project on startup'))
-        self.open_on_startup_checker.stateChanged.connect(self.on_open_onstartup_changed)
-
-        self.check_update_on_startup_checker, _ = applicationConfigPanel.addCheckBox(self.tr('Check update on startup'))
-        self.check_update_on_startup_checker.stateChanged.connect(self.on_check_update_onstartup_changed)
-
-        self.spellcheck_checker, _ = spellcheckConfigPanel.addCheckBox(self.tr('Enable'))
-        self.spellcheck_checker.stateChanged.connect(self.on_spellcheck_changed)
-
-        self.spellcheck_on_source_checker, _ = spellcheckConfigPanel.addCheckBox(self.tr('Apply for source text'))
-        self.spellcheck_on_source_checker.stateChanged.connect(self.on_spellcheck_on_source_changed)
-
-        # Edit Distance Spinbox
-        self.spellcheck_distance_spin = QSpinBox(self)
-        self.spellcheck_distance_spin.setObjectName('SpellCheckDistanceSpin')
-        self.spellcheck_distance_spin.setRange(1, 4)
-        self.spellcheck_distance_spin.setFixedWidth(CONFIG_COMBOBOX_SHORT)
-        self.spellcheck_distance_spin.setToolTip(self.tr("Higher value, slower analysis"))
-        self.spellcheck_distance_spin.valueChanged.connect(self.on_spellcheck_distance_changed)
-
-        dist_layout = QHBoxLayout()
-        dist_layout.setContentsMargins(0, 0, 0, 0)
-        dist_layout.setSpacing(12)
-        dist_label = ConfigTextLabel(self.tr("Edit Distance"), CONFIG_FONTSIZE_CONTENT, QFont.Weight.Normal)
-        dist_label.setToolTip(self.tr("Higher value, slower analysis"))
-        dist_layout.addWidget(dist_label)
-        dist_layout.addWidget(self.spellcheck_distance_spin)
-        dist_layout.insertStretch(-1)
-
-        dist_block = QVBoxLayout()
-        dist_block.setContentsMargins(0, 0, 0, 0)
-        dist_block.setSpacing(4)
-        dist_block.addLayout(dist_layout)
-
-        spellcheckConfigPanel.addBlockWidget(dist_block)
-
-        # Dictionary Words Manager Button
-        self.manage_words_btn = QPushButton(parent=self)
-        self.manage_words_btn.setText(self.tr("Dictionary Words..."))
-        self.manage_words_btn.clicked.connect(self.open_words_manager)
-        self.manage_words_btn.setFixedHeight(PUSHBTN_FIXED_HEIGHT)
-        spellcheckConfigPanel.addBlockWidget(self.manage_words_btn)
-
-        # Repository Dictionaries List
-        repo_layout = QVBoxLayout()
-        repo_label = ConfigTextLabel(self.tr("Repository Dictionaries"), CONFIG_FONTSIZE_CONTENT, QFont.Weight.Bold)
-        repo_layout.addWidget(repo_label)
-
-        self.repo_dicts_list = QListWidget(self)
-        self.repo_dicts_list.setObjectName('SpellCheckDictionaryList')
-        self.repo_dicts_list.setFixedHeight(150)
-        self.repo_dicts_list.scrollbar_v = ScrollBar(Qt.Orientation.Vertical, self.repo_dicts_list, hover_style=True)
-        self.repo_dicts_list.scrollbar_h = ScrollBar(Qt.Orientation.Horizontal, self.repo_dicts_list, hover_style=True)
-        self.repo_dicts_list.itemChanged.connect(self.on_repo_dict_item_changed)
-        repo_layout.addWidget(self.repo_dicts_list)
-
-        spellcheckConfigPanel.addBlockWidget(repo_layout)
-
-        # External Dictionaries List
-        ext_layout = QVBoxLayout()
-        ext_label = ConfigTextLabel(self.tr("External Dictionaries"), CONFIG_FONTSIZE_CONTENT, QFont.Weight.Bold)
-        ext_layout.addWidget(ext_label)
-
-        self.external_dicts_list = QListWidget(self)
-        self.external_dicts_list.setObjectName('SpellCheckDictionaryList')
-        self.external_dicts_list.setFixedHeight(120)
-        self.external_dicts_list.scrollbar_v = ScrollBar(Qt.Orientation.Vertical, self.external_dicts_list, hover_style=True)
-        self.external_dicts_list.scrollbar_h = ScrollBar(Qt.Orientation.Horizontal, self.external_dicts_list, hover_style=True)
-        ext_layout.addWidget(self.external_dicts_list)
-
-        ext_btns_layout = QHBoxLayout()
-        self.add_ext_btn = QPushButton(self.tr("Add Dictionary..."), self)
-        self.add_ext_btn.clicked.connect(self.add_external_dictionary)
-        self.add_ext_btn.setFixedHeight(PUSHBTN_FIXED_HEIGHT)
-        self.remove_ext_btn = QPushButton(self.tr("Remove Selected"), self)
-        self.remove_ext_btn.clicked.connect(self.remove_external_dictionary)
-        self.remove_ext_btn.setFixedHeight(PUSHBTN_FIXED_HEIGHT)
-
-        ext_btns_layout.addWidget(self.add_ext_btn)
-        ext_btns_layout.addWidget(self.remove_ext_btn)
-        ext_layout.addLayout(ext_btns_layout)
-
-        self.spellcheck_subblock = spellcheckConfigPanel.addBlockWidget(ext_layout)
-
-        none_label = self.tr('None')
-        self.huggingface_mirror_combobox, _ = applicationConfigPanel.addCombobox(
-            display_options(HUGGINGFACE_MIRROR_OPTIONS, none_label=none_label),
-            self.tr('Huggingface Mirrors'),
-            fix_size=False,
-        )
-        self.huggingface_mirror_combobox.setFixedWidth(CONFIG_COMBOBOX_MIDEAN)
-        self.huggingface_mirror_combobox.currentTextChanged.connect(self.on_huggingface_mirror_changed)
-        self.pypi_mirror_combobox, _ = applicationConfigPanel.addCombobox(
-            display_options(PYPI_MIRROR_OPTIONS, none_label=none_label),
-            self.tr('PyPI Mirrors'),
-            fix_size=False,
-        )
-        self.pypi_mirror_combobox.setFixedWidth(CONFIG_COMBOBOX_MIDEAN)
-        self.pypi_mirror_combobox.currentTextChanged.connect(self.on_pypi_mirror_changed)
-
-        dec_program_str = self.tr('decide by program')
-        use_global_str = self.tr('use global setting')
-
-        global_fntfmt_widget = Widget()
-        global_fntfmt_layout = QGridLayout(global_fntfmt_widget)
-        global_fntfmt_layout.setContentsMargins(0, 0, 0, 0)
-        global_fntfmt_layout.setHorizontalSpacing(CONFIG_CONTENT_MARGIN)
-        global_fntfmt_layout.setVerticalSpacing(CONFIG_CONTENT_MARGIN)
-        global_fntfmt_widget.setContentsMargins(0, 0, 0, 0)
-
-        global_fntfmt_group = QVBoxLayout()
-        global_fntfmt_group.setContentsMargins(0, 0, 0, 0)
-        global_fntfmt_group.setSpacing(CONFIG_CONTENT_MARGIN)
-        global_fntfmt_group.addWidget(ConfigTextLabel(
-            self.tr('Pipeline Font Formatting'),
-            CONFIG_FONTSIZE_CONTENT,
-            QFont.Weight.Normal,
-        ))
-        global_fntfmt_group.addWidget(global_fntfmt_widget)
-        self.let_fntsize_combox, sublock = combobox_with_label([dec_program_str, use_global_str], self.tr('Font Size'), parent=self, insert_stretch=True)
-        global_fntfmt_layout.addWidget(sublock, 0, 0)
-
-        self.let_fntsize_combox.activated.connect(self.on_fntsize_flag_changed)
-        self.let_fntstroke_combox, sublock = combobox_with_label([dec_program_str, use_global_str], self.tr('Stroke Size'), parent=self, insert_stretch=True)
-        self.let_fntstroke_combox.activated.connect(self.on_fntstroke_flag_changed)
-        global_fntfmt_layout.addWidget(sublock, 0, 1)
-        
-        self.let_fntcolor_combox, sublock = combobox_with_label([dec_program_str, use_global_str], self.tr('Font Color'), parent=self, insert_stretch=True)
-        self.let_fntcolor_combox.activated.connect(self.on_fontcolor_flag_changed)
-        global_fntfmt_layout.addWidget(sublock, 1, 0)
-        self.let_fnt_scolor_combox, sublock = combobox_with_label([dec_program_str, use_global_str], self.tr('Stroke Color'), parent=self, insert_stretch=True)
-        self.let_fnt_scolor_combox.activated.connect(self.on_font_scolor_flag_changed)
-        global_fntfmt_layout.addWidget(sublock, 1, 1)
-
-        self.let_effect_combox, sublock = combobox_with_label([dec_program_str, use_global_str], self.tr('Effect'), parent=self, insert_stretch=True)
-        self.let_effect_combox.activated.connect(self.on_effect_flag_changed)
-        global_fntfmt_layout.addWidget(sublock, 2, 0)
-        self.let_alignment_combox, sublock = combobox_with_label([dec_program_str, use_global_str], self.tr('Alignment'), parent=self, insert_stretch=True)
-        self.let_alignment_combox.activated.connect(self.on_alignment_flag_changed)
-        global_fntfmt_layout.addWidget(sublock, 2, 1)
-
-        self.let_writing_mode_combox, sublock = combobox_with_label([dec_program_str, use_global_str], self.tr('Writing-mode'), parent=self, insert_stretch=True)
-        self.let_writing_mode_combox.activated.connect(self.on_writing_mode_flag_changed)
-        global_fntfmt_layout.addWidget(sublock, 3, 0)
-        self.let_family_combox, sublock = combobox_with_label([self.tr('Keep existing'), self.tr('Always use global setting')], self.tr('Font Family'), parent=self, insert_stretch=True)
-        self.let_family_combox.activated.connect(self.on_family_flag_changed)
-        global_fntfmt_layout.addWidget(sublock, 3, 1)
-
-        global_fntfmt_layout.addItem(QSpacerItem(0, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding), 0, 2)
-
-        self.quick_insert_characters_edit, _ = typesettingConfigPanel.addLineEdit(
-            self.tr('Quick insert characters')
-        )
-        self.quick_insert_characters_edit.setText(pcfg.quick_insert_characters)
-        self.quick_insert_characters_edit.textChanged.connect(
-            self.on_quick_insert_characters_changed
-        )
-
-        self.exclude_fonts_btn = QPushButton(self.tr('Hide Unused Fonts'), parent=self)
-        self.exclude_fonts_btn.clicked.connect(self.show_font_exclusion_dialog)
-        font_exclusion_block = typesettingConfigPanel.addBlockWidget(
-            self.exclude_fonts_btn, self.tr('Font Exclusion'),
-        )
-        font = font_exclusion_block.name_label.font()
-        font.setPixelSize(CONFIG_FONTSIZE_CONTENT)
-        font_exclusion_block.name_label.setFont(font)
-        font_exclusion_block.layout().setAlignment(Qt.AlignmentFlag.AlignLeft)
-        font_exclusion_block.layout().setSpacing(12)
-
-        letter_case_row = Widget()
-        letter_case_row.setObjectName('ConfigInlineRow')
-        letter_case_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        letter_case_layout = QHBoxLayout(letter_case_row)
-        letter_case_layout.setContentsMargins(0, 0, 0, 0)
-        letter_case_layout.setSpacing(12)
-        letter_case_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        letter_case_label = ConfigTextLabel(
-            self.tr('Letter Case'),
-            CONFIG_FONTSIZE_CONTENT,
-            QFont.Weight.Normal,
-        )
-        font = letter_case_label.font()
-        font.setPixelSize(CONFIG_FONTSIZE_CONTENT)
-        letter_case_label.setFont(font)
-        letter_case_label.setToolTip(self.tr(
-            'Choose how translated text letter case is adjusted after keyword substitution.'
-        ))
-        letter_case_layout.addWidget(letter_case_label)
-
-        self.let_letter_case_group = QButtonGroup(letter_case_row)
-        self.let_letter_case_buttons = {}
-        letter_case_options = (
-            (
-                self.tr('None'),
-                OCRTextPostprocess.NONE,
-                self.tr('Keep translated text letter case unchanged.'),
-            ),
-            (
-                self.tr('Capitalize'),
-                OCRTextPostprocess.CAPITALIZE,
-                self.tr(
-                    'Lowercase translated text, then capitalize the first letter of each sentence.'
-                ),
-            ),
-            (
-                self.tr('Uppercase'),
-                OCRTextPostprocess.UPPERCASE,
-                self.tr('Convert translated text to uppercase.'),
-            ),
-        )
-        for text, mode, tooltip in letter_case_options:
-            button = QRadioButton(text, letter_case_row)
-            button.setObjectName('ConfigLetterCaseOption')
-            button.setProperty('letterCaseMode', mode)
-            button.setToolTip(tooltip)
-            font = button.font()
-            font.setPixelSize(CONFIG_FONTSIZE_CONTENT)
-            button.setFont(font)
-            button.setChecked(pcfg.let_letter_case == mode)
-            button.toggled.connect(self.on_letter_case_changed)
-            self.let_letter_case_group.addButton(button)
-            self.let_letter_case_buttons[mode] = button
-            letter_case_layout.addWidget(button)
-        letter_case_layout.addStretch()
-        typesettingConfigPanel.addBlockWidget(letter_case_row)
-
-        self.let_autolayout_checker, sublock = typesettingConfigPanel.addCheckBox(
-            self.tr('Auto layout'),
-            discription=self.tr(
-                'Fit translated text to balloon regions. Koharu blocks use saved bubble shapes; '
-                'automatic font sizing follows Pipeline Font Formatting.'
-            ),
-        )
-        self.let_autolayout_checker.stateChanged.connect(self.on_autolayout_changed)
-
-        self.let_autolayout_measured_fit_checker, sublock = typesettingConfigPanel.addCheckBox(
-            self.tr('Measured fitting for all detectors'),
-            discription=self.tr(
-                'Fit text by measuring it inside the detected text box for non-Koharu detectors too, '
-                'including vertical text. May shrink text more than the legacy layout.'
-            ),
-        )
-        self.let_autolayout_measured_fit_checker.stateChanged.connect(
-            self.on_autolayout_measured_fit_changed
-        )
-
-        self.let_textstyle_indep_checker, _ = typesettingConfigPanel.addCheckBox(self.tr('Independent text styles for each projects'))
-        self.let_textstyle_indep_checker.stateChanged.connect(self.on_textstyle_indep_changed)
-
-        self.let_show_only_custom_fonts, sublock = typesettingConfigPanel.addCheckBox(self.tr("Show only custom fonts"))
-        self.let_show_only_custom_fonts.stateChanged.connect(self.on_show_only_custom_fonts)
-
-        font_format_block = typesettingConfigPanel.addBlockWidget(global_fntfmt_group)
-        font_format_block.layout().setContentsMargins(0, 0, 0, 0)
-        font_format_block.setContentsMargins(0, 0, 0, 0)
-
-        vertical_layout_group = QVBoxLayout()
-        vertical_layout_group.setContentsMargins(0, 0, 0, 0)
-        vertical_layout_group.setSpacing(CONFIG_CONTENT_MARGIN)
-        vertical_layout_group.addWidget(ConfigTextLabel(
-            self.tr('Vertical Text Layout'),
-            CONFIG_FONTSIZE_CONTENT,
-            QFont.Weight.Normal,
-        ))
-
-        (
-            self.compact_vertical_punctuation_checker,
-            compact_vertical_punctuation_row,
-        ) = checkbox_with_label(
-            self.tr('Compact punctuation spacing'),
-            discription=self.tr(
-                'Remove extra spacing around punctuation in vertical text.'
-            ),
-        )
-        self.compact_vertical_punctuation_checker.setChecked(
-            pcfg.compact_vertical_punctuation_spacing
-        )
-        self.compact_vertical_punctuation_checker.toggled.connect(
-            self.on_compact_vertical_punctuation_changed
-        )
-        vertical_layout_group.addWidget(compact_vertical_punctuation_row)
-
-        auto_tcy_group = Widget()
-        auto_tcy_group.setObjectName('ConfigInlineRow')
-        auto_tcy_group.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        auto_tcy_layout = QVBoxLayout(auto_tcy_group)
-        auto_tcy_layout.setContentsMargins(0, 0, 0, 0)
-        auto_tcy_layout.setSpacing(12)
-
-        auto_tcy_header = Widget()
-        auto_tcy_header.setObjectName('ConfigInlineRow')
-        auto_tcy_header.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        auto_tcy_header_layout = QHBoxLayout(auto_tcy_header)
-        auto_tcy_header_layout.setContentsMargins(0, 0, 0, 0)
-        auto_tcy_header_layout.setSpacing(8)
-        auto_tcy_header_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self.auto_tate_chu_yoko_checker = QCheckBox(auto_tcy_header)
-        self.auto_tate_chu_yoko_checker.setObjectName('ConfigCheckBox')
-        auto_tcy_title = ConfigTextLabel(
-            self.tr('Automatic Tate-chu-yoko'),
-            CONFIG_FONTSIZE_CONTENT,
-            QFont.Weight.Normal,
-            parent=auto_tcy_header,
-        )
-        font = auto_tcy_title.font()
-        font.setPixelSize(CONFIG_FONTSIZE_CONTENT)
-        auto_tcy_title.setFont(font)
-        auto_tcy_tooltip = self.tr(
-            'Automatically combine matching character runs into one upright horizontal unit in vertical text.'
-        )
-        self.auto_tate_chu_yoko_checker.setToolTip(auto_tcy_tooltip)
-        auto_tcy_title.setToolTip(auto_tcy_tooltip)
-        auto_tcy_header_layout.addWidget(self.auto_tate_chu_yoko_checker)
-        auto_tcy_header_layout.addWidget(auto_tcy_title)
-        self.auto_tate_chu_yoko_apply_btn = QPushButton(
-            self.tr('Apply'),
-            auto_tcy_header,
-        )
-        auto_tcy_header_layout.addWidget(self.auto_tate_chu_yoko_apply_btn)
-        auto_tcy_header_layout.addStretch()
-        auto_tcy_layout.addWidget(auto_tcy_header)
-
-        self.auto_tate_chu_yoko_options = Widget()
-        self.auto_tate_chu_yoko_options.setObjectName('ConfigInlineRow')
-        self.auto_tate_chu_yoko_options.setAttribute(
-            Qt.WidgetAttribute.WA_StyledBackground,
-            True,
-        )
-        auto_tcy_options_layout = QVBoxLayout(self.auto_tate_chu_yoko_options)
-        auto_tcy_options_layout.setContentsMargins(24, 0, 0, 0)
-        auto_tcy_options_layout.setSpacing(12)
-
-        max_length_row = Widget()
-        max_length_row.setObjectName('ConfigInlineRow')
-        max_length_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        max_length_layout = QHBoxLayout(max_length_row)
-        max_length_layout.setContentsMargins(0, 0, 0, 0)
-        max_length_layout.setSpacing(12)
-        max_length_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        max_length_label = ConfigTextLabel(
-            self.tr('Maximum Run Length'),
-            CONFIG_FONTSIZE_CONTENT,
-            QFont.Weight.Normal,
-        )
-        font = max_length_label.font()
-        font.setPixelSize(CONFIG_FONTSIZE_CONTENT)
-        max_length_label.setFont(font)
-        max_length_tooltip = self.tr(
-            'Maximum number of consecutive matching characters to combine.'
-        )
-        max_length_label.setToolTip(max_length_tooltip)
-        self.auto_tate_chu_yoko_max_length = QSpinBox(max_length_row)
-        self.auto_tate_chu_yoko_max_length.setObjectName(
-            'AutoTateChuYokoMaxLength'
-        )
-        self.auto_tate_chu_yoko_max_length.setRange(1, 99)
-        self.auto_tate_chu_yoko_max_length.setFixedWidth(CONFIG_COMBOBOX_SHORT)
-        self.auto_tate_chu_yoko_max_length.setToolTip(max_length_tooltip)
-        max_length_layout.addWidget(max_length_label)
-        max_length_layout.addWidget(self.auto_tate_chu_yoko_max_length)
-        max_length_layout.addStretch()
-
-        category_row = Widget()
-        category_row.setObjectName('ConfigInlineRow')
-        category_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        category_layout = QHBoxLayout(category_row)
-        category_layout.setContentsMargins(0, 0, 0, 0)
-        category_layout.setSpacing(8)
-        category_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self.auto_tate_chu_yoko_numbers = QCheckBox(category_row)
-        self.auto_tate_chu_yoko_numbers.setObjectName('ConfigCheckBox')
-        numbers_label = ConfigTextLabel(
-            self.tr('Numbers'),
-            CONFIG_FONTSIZE_CONTENT,
-            QFont.Weight.Normal,
-        )
-        font = numbers_label.font()
-        font.setPixelSize(CONFIG_FONTSIZE_CONTENT)
-        numbers_label.setFont(font)
-        numbers_tooltip = self.tr(
-            'Include consecutive digits from 0 to 9 in automatic runs.'
-        )
-        self.auto_tate_chu_yoko_numbers.setToolTip(numbers_tooltip)
-        numbers_label.setToolTip(numbers_tooltip)
-        category_layout.addWidget(self.auto_tate_chu_yoko_numbers)
-        category_layout.addWidget(numbers_label)
-        category_layout.addSpacing(16)
-        self.auto_tate_chu_yoko_letters = QCheckBox(category_row)
-        self.auto_tate_chu_yoko_letters.setObjectName('ConfigCheckBox')
-        letters_label = ConfigTextLabel(
-            self.tr('Letters'),
-            CONFIG_FONTSIZE_CONTENT,
-            QFont.Weight.Normal,
-        )
-        font = letters_label.font()
-        font.setPixelSize(CONFIG_FONTSIZE_CONTENT)
-        letters_label.setFont(font)
-        letters_tooltip = self.tr(
-            'Include consecutive Latin letters from A to Z and a to z in automatic runs.'
-        )
-        self.auto_tate_chu_yoko_letters.setToolTip(letters_tooltip)
-        letters_label.setToolTip(letters_tooltip)
-        category_layout.addWidget(self.auto_tate_chu_yoko_letters)
-        category_layout.addWidget(letters_label)
-        category_layout.addStretch()
-
-        additional_chars_row = Widget()
-        additional_chars_row.setObjectName('ConfigInlineRow')
-        additional_chars_row.setAttribute(
-            Qt.WidgetAttribute.WA_StyledBackground,
-            True,
-        )
-        additional_chars_layout = QHBoxLayout(additional_chars_row)
-        additional_chars_layout.setContentsMargins(0, 0, 0, 0)
-        additional_chars_layout.setSpacing(12)
-        additional_chars_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        additional_chars_label = ConfigTextLabel(
-            self.tr('Additional Characters'),
-            CONFIG_FONTSIZE_CONTENT,
-            QFont.Weight.Normal,
-        )
-        font = additional_chars_label.font()
-        font.setPixelSize(CONFIG_FONTSIZE_CONTENT)
-        additional_chars_label.setFont(font)
-        additional_chars_tooltip = self.tr(
-            'Other characters that can participate in an automatic run.'
-        )
-        additional_chars_label.setToolTip(additional_chars_tooltip)
-        self.auto_tate_chu_yoko_additional_chars = QLineEdit(
-            additional_chars_row
-        )
-        self.auto_tate_chu_yoko_additional_chars.setFixedWidth(
-            CONFIG_COMBOBOX_SHORT
-        )
-        self.auto_tate_chu_yoko_additional_chars.setToolTip(
-            additional_chars_tooltip
-        )
-        additional_chars_layout.addWidget(additional_chars_label)
-        additional_chars_layout.addWidget(
-            self.auto_tate_chu_yoko_additional_chars
-        )
-        additional_chars_layout.addStretch()
-        auto_tcy_options_layout.addWidget(category_row)
-        auto_tcy_options_layout.addWidget(additional_chars_row)
-        auto_tcy_options_layout.addWidget(max_length_row)
-        auto_tcy_layout.addWidget(self.auto_tate_chu_yoko_options)
-        vertical_layout_group.addWidget(auto_tcy_group)
-
-        auto_tcy = pcfg.auto_tate_chu_yoko
-        self.auto_tate_chu_yoko_checker.setChecked(auto_tcy.enabled)
-        self.auto_tate_chu_yoko_max_length.setValue(auto_tcy.max_length)
-        self.auto_tate_chu_yoko_numbers.setChecked(auto_tcy.include_numbers)
-        self.auto_tate_chu_yoko_letters.setChecked(auto_tcy.include_letters)
-        self.auto_tate_chu_yoko_additional_chars.setText(
-            auto_tcy.additional_chars
-        )
-        self.auto_tate_chu_yoko_options.setVisible(auto_tcy.enabled)
-        self.auto_tate_chu_yoko_apply_btn.setVisible(auto_tcy.enabled)
-
-        self.auto_tate_chu_yoko_checker.toggled.connect(
-            self.on_auto_tate_chu_yoko_changed
-        )
-        self.auto_tate_chu_yoko_apply_btn.clicked.connect(
-            self.on_apply_auto_tate_chu_yoko_clicked
-        )
-        self.auto_tate_chu_yoko_max_length.valueChanged.connect(
-            self.on_auto_tate_chu_yoko_max_length_changed
-        )
-        self.auto_tate_chu_yoko_numbers.toggled.connect(
-            self.on_auto_tate_chu_yoko_numbers_changed
-        )
-        self.auto_tate_chu_yoko_letters.toggled.connect(
-            self.on_auto_tate_chu_yoko_letters_changed
-        )
-        self.auto_tate_chu_yoko_additional_chars.textChanged.connect(
-            self.on_auto_tate_chu_yoko_additional_chars_changed
-        )
-
-        vertical_layout_block = typesettingConfigPanel.addBlockWidget(
-            vertical_layout_group
-        )
-        vertical_layout_block.layout().setContentsMargins(0, 0, 0, 0)
-        vertical_layout_block.setContentsMargins(0, 0, 0, 0)
-
-        self.font_backend_combobox = None
-        if sys.platform in ('win32', 'darwin'):
-            self._font_backend_key = 'windows' if sys.platform == 'win32' else 'macos'
-            backends = [('default', self.tr('Default')), ('freetype', 'FreeType')]
-            if sys.platform == 'win32':
-                backends.insert(1, ('gdi', 'GDI'))
-            self.font_backend_combobox, backend_row = typesettingConfigPanel.addCombobox(
-                [label for _value, label in backends], self.tr('Font backend'),
-            )
-            for index, (value, _label) in enumerate(backends):
-                self.font_backend_combobox.setItemData(index, value)
-            self.font_backend_combobox.setCurrentIndex(max(
-                0, self.font_backend_combobox.findData(pcfg.font_backend[self._font_backend_key]),
-            ))
-            self._active_font_backend = self.font_backend_combobox.currentData()
-            backend_row.setToolTip(self.tr(
-                'Choose the Qt font engine. GDI supports tools such as NexusFont on Windows. '
-                'Changes require a restart.'
-            ))
-            self.font_backend_restart_button = QPushButton(self.tr('Restart to apply'), backend_row)
-            self.font_backend_restart_button.hide()
-            self.font_backend_restart_button.clicked.connect(self.restart_requested.emit)
-            backend_row.layout().addWidget(self.font_backend_restart_button)
-            backend_row.layout().addStretch()
-            self.font_backend_combobox.activated.connect(self.on_font_backend_changed)
-
-        self.result_dir_edit, result_dir_sublock = applicationConfigPanel.addLineEdit(
-            self.tr('Result folder'),
-        )
-        self.result_dir_edit.setReadOnly(True)
-        self.result_dir_edit.setFixedWidth(CONFIG_COMBOBOX_LONG)
-        self.result_dir_edit.setPlaceholderText(self.tr('"result" folder inside each project'))
-        result_dir_sublock.setToolTip(self.tr(
-            'Finished pages are saved here, in one subfolder per project named after its folder.'
-        ))
-        self.result_dir_browse_btn = QPushButton(self.tr('Browse...'), result_dir_sublock)
-        self.result_dir_browse_btn.clicked.connect(self.on_browse_result_dir)
-        self.result_dir_reset_btn = QPushButton(self.tr('Use default'), result_dir_sublock)
-        self.result_dir_reset_btn.clicked.connect(self.on_reset_result_dir)
-        result_dir_layout = result_dir_sublock.layout()
-        result_dir_layout.insertWidget(2, self.result_dir_browse_btn)
-        result_dir_layout.insertWidget(3, self.result_dir_reset_btn)
-
-        self.rst_imgformat_combobox, imsave_sublock = applicationConfigPanel.addCombobox(['PNG', 'JPG', 'WEBP', 'JXL'], self.tr('Result image format'))
-        self.rst_imgformat_combobox.activated.connect(self.on_rst_imgformat_changed)
-        self.rst_imgquality_edit = PercentageLineEdit('100')
-        self.rst_imgquality_edit.setFixedWidth(CONFIG_COMBOBOX_SHORT)
-        self.rst_imgquality_edit.finish_edited.connect(self.on_edit_quality_changed)
-
-        sublock = ConfigSubBlock(self.rst_imgquality_edit, self.tr('Quality'), vertical_layout=False)
-        sublock.layout().setAlignment(Qt.AlignmentFlag.AlignLeft)
-        sublock.layout().insertStretch(-1)
-        imsave_sublock.layout().addWidget(sublock)
-
-        self.intermediate_imgformat_combobox, intermediate_imsave_sublock = applicationConfigPanel.addCombobox(['PNG', 'JXL'], self.tr('Intermediate image format'))
-        self.intermediate_imgformat_combobox.activated.connect(self.on_intermediate_imgformat_changed)
+        codexConfigPanel.addPanel(self.codex_panel)
+        self._setup_application_page(applicationConfigPanel)
+        self._setup_typesetting_page(typesettingConfigPanel)
+        self._setup_spellcheck_page(spellcheckConfigPanel)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(self.configTable)
         splitter.addWidget(self.configContent)
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 3)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([190, self.width() - 190])
 
         root_layout = QVBoxLayout(self)
         margin = 0 if opaque_frame else 5
@@ -1472,6 +686,423 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
         self.configTable.expandAll()
         self.showSection('application')
 
+    def _setup_pipeline_page(self, page: ConfigBlock) -> None:
+        card = page.addCard()
+        self.reinstall_torch_btn = QPushButton()
+        self.reinstall_torch_btn.clicked.connect(self.reinstall_torch)
+        self.torch_status_label = card.addRow(
+            self.tr('Torch'), self.reinstall_torch_btn, self.tr('Not installed'),
+        ).description_label
+        self.refreshTorchStatus()
+        self.package_auto_install_checker = card.addSwitch(
+            self.tr('Auto install missing packages'),
+            tooltip=self.tr(
+                'Install missing Python packages automatically when a selected '
+                'module requires them.'
+            ),
+        )
+        self.package_auto_install_checker.stateChanged.connect(self.on_package_auto_install_changed)
+
+        card = page.addCard(self.tr('Module Actions'))
+        self.prepare_modules_btn = QPushButton(self.tr('Prepare'))
+        self.prepare_modules_btn.clicked.connect(self.prepare_selected_modules)
+        card.addRow(self.tr('Prepare Selected Modules'), self.prepare_modules_btn)
+        self.unload_model_btn = QPushButton(self.tr('Unload'))
+        self.unload_model_btn.clicked.connect(self.unload_models)
+        card.addRow(self.tr('Unload All Models'), self.unload_model_btn)
+        self.empty_runcache_checker = card.addSwitch(
+            self.tr('Empty cache after RUN'),
+            tooltip=self.tr('Empty cache after RUN to save memory.'),
+        )
+        self.empty_runcache_checker.stateChanged.connect(self.on_runcache_changed)
+
+        card = page.addCard(self.tr('Keyword Substitution'))
+        self.replaceOCRkeywordBtn = QPushButton(self.tr('Edit...'))
+        self.replaceOCRkeywordBtn.clicked.connect(self.show_OCR_keyword_window)
+        self.replacePreMTkeywordBtn = QPushButton(self.tr('Edit...'))
+        self.replacePreMTkeywordBtn.clicked.connect(self.show_pre_MT_keyword_window)
+        self.replaceMTkeywordBtn = QPushButton(self.tr('Edit...'))
+        self.replaceMTkeywordBtn.clicked.connect(self.show_MT_keyword_window)
+        for name, button in (
+            (self.tr('Keyword substitution for source text'), self.replaceOCRkeywordBtn),
+            (
+                self.tr('Keyword substitution for machine translation source text'),
+                self.replacePreMTkeywordBtn,
+            ),
+            (self.tr('Keyword substitution for machine translation'), self.replaceMTkeywordBtn),
+        ):
+            button.setAccessibleName(name)
+            card.addRow(name, button)
+
+    def _setup_application_page(self, page: ConfigBlock) -> None:
+        card = page.addCard()
+        self.check_update_btn = QPushButton(self.tr('Check update'))
+        self.check_update_btn.clicked.connect(self.check_update)
+        self.latest_version_label = card.addRow(
+            self.tr('Current version: ') + APP_VERSION,
+            self.check_update_btn,
+            self.tr('Latest version: ') + self.tr('Not checked'),
+        ).description_label
+        self.check_update_on_startup_checker = card.addSwitch(self.tr('Check update on startup'))
+        self.check_update_on_startup_checker.stateChanged.connect(self.on_check_update_onstartup_changed)
+        self.open_on_startup_checker = card.addSwitch(self.tr('Reopen last project on startup'))
+        self.open_on_startup_checker.stateChanged.connect(self.on_open_onstartup_changed)
+
+        card = page.addCard(self.tr('Image Saving'))
+        result_dir_row = QWidget()
+        result_dir_row.setObjectName('ConfigInlineRow')
+        result_dir_layout = QHBoxLayout(result_dir_row)
+        result_dir_layout.setContentsMargins(0, 0, 0, 0)
+        result_dir_layout.setSpacing(8)
+        self.result_dir_edit = QLineEdit(result_dir_row)
+        self.result_dir_edit.setReadOnly(True)
+        self.result_dir_edit.setPlaceholderText(self.tr('"result" folder inside each project'))
+        self.result_dir_browse_btn = QPushButton(self.tr('Browse...'), result_dir_row)
+        self.result_dir_browse_btn.clicked.connect(self.on_browse_result_dir)
+        self.result_dir_reset_btn = QPushButton(self.tr('Use default'), result_dir_row)
+        self.result_dir_reset_btn.clicked.connect(self.on_reset_result_dir)
+        result_dir_layout.addWidget(self.result_dir_edit, 1)
+        result_dir_layout.addWidget(self.result_dir_browse_btn)
+        result_dir_layout.addWidget(self.result_dir_reset_btn)
+        card.addRow(
+            self.tr('Result folder'),
+            result_dir_row,
+            self.tr('Finished pages are saved here, in one subfolder per project named after its folder.'),
+            stacked=True,
+        )
+        self.rst_imgformat_combobox = card.addCombobox(
+            self.tr('Result image format'), ['PNG', 'JPG', 'WEBP', 'JXL'],
+        )
+        self.rst_imgformat_combobox.activated.connect(self.on_rst_imgformat_changed)
+        self.rst_imgquality_edit = PercentageLineEdit('100')
+        self.rst_imgquality_edit.setFixedWidth(CONFIG_CONTROL_WIDTH)
+        self.rst_imgquality_edit.finish_edited.connect(self.on_edit_quality_changed)
+        card.addRow(self.tr('Quality'), self.rst_imgquality_edit)
+        self.intermediate_imgformat_combobox = card.addCombobox(
+            self.tr('Intermediate image format'), ['PNG', 'JXL'],
+        )
+        self.intermediate_imgformat_combobox.activated.connect(self.on_intermediate_imgformat_changed)
+
+        card = page.addCard(self.tr('Download Mirrors'))
+        none_label = self.tr('None')
+        self.huggingface_mirror_combobox = card.addCombobox(
+            self.tr('Huggingface Mirrors'),
+            display_options(HUGGINGFACE_MIRROR_OPTIONS, none_label=none_label),
+        )
+        self.huggingface_mirror_combobox.currentTextChanged.connect(self.on_huggingface_mirror_changed)
+        self.pypi_mirror_combobox = card.addCombobox(
+            self.tr('PyPI Mirrors'),
+            display_options(PYPI_MIRROR_OPTIONS, none_label=none_label),
+        )
+        self.pypi_mirror_combobox.currentTextChanged.connect(self.on_pypi_mirror_changed)
+
+    def _setup_typesetting_page(self, page: ConfigBlock) -> None:
+        card = page.addCard()
+        self.let_autolayout_checker = card.addSwitch(
+            self.tr('Auto layout'),
+            self.tr(
+                'Fit translated text to balloon regions. Koharu blocks use saved bubble shapes; '
+                'automatic font sizing follows Pipeline Font Formatting.'
+            ),
+        )
+        self.let_autolayout_checker.stateChanged.connect(self.on_autolayout_changed)
+        self.let_autolayout_measured_fit_checker = card.addSwitch(
+            self.tr('Measured fitting for all detectors'),
+            self.tr(
+                'Fit text by measuring it inside the detected text box for non-Koharu detectors too, '
+                'including vertical text. May shrink text more than the legacy layout.'
+            ),
+        )
+        self.let_autolayout_measured_fit_checker.stateChanged.connect(
+            self.on_autolayout_measured_fit_changed
+        )
+        self._add_letter_case_row(card)
+
+        self._setup_font_format_card(page.addCard(self.tr('Pipeline Font Formatting')))
+        self._setup_vertical_layout_card(page.addCard(self.tr('Vertical Text Layout')))
+
+        card = page.addCard(self.tr('Fonts and Styles'))
+        self.exclude_fonts_btn = QPushButton(self.tr('Hide Unused Fonts'))
+        self.exclude_fonts_btn.clicked.connect(self.show_font_exclusion_dialog)
+        card.addRow(self.tr('Font Exclusion'), self.exclude_fonts_btn)
+        self.let_show_only_custom_fonts = card.addSwitch(self.tr('Show only custom fonts'))
+        self.let_show_only_custom_fonts.stateChanged.connect(self.on_show_only_custom_fonts)
+        self.let_textstyle_indep_checker = card.addSwitch(
+            self.tr('Independent text styles for each projects')
+        )
+        self.let_textstyle_indep_checker.stateChanged.connect(self.on_textstyle_indep_changed)
+        self.quick_insert_characters_edit = QLineEdit(pcfg.quick_insert_characters)
+        self.quick_insert_characters_edit.setFixedWidth(CONFIG_CONTROL_WIDTH)
+        self.quick_insert_characters_edit.textChanged.connect(
+            self.on_quick_insert_characters_changed
+        )
+        card.addRow(self.tr('Quick insert characters'), self.quick_insert_characters_edit)
+        self._add_font_backend_row(card)
+
+    def _add_letter_case_row(self, card: ConfigCard) -> None:
+        letter_case_row = QWidget()
+        letter_case_row.setObjectName('ConfigInlineRow')
+        letter_case_layout = QHBoxLayout(letter_case_row)
+        letter_case_layout.setContentsMargins(0, 0, 0, 0)
+        letter_case_layout.setSpacing(14)
+        self.let_letter_case_group = QButtonGroup(letter_case_row)
+        self.let_letter_case_buttons = {}
+        letter_case_options = (
+            (
+                self.tr('None'),
+                OCRTextPostprocess.NONE,
+                self.tr('Keep translated text letter case unchanged.'),
+            ),
+            (
+                self.tr('Capitalize'),
+                OCRTextPostprocess.CAPITALIZE,
+                self.tr(
+                    'Lowercase translated text, then capitalize the first letter of each sentence.'
+                ),
+            ),
+            (
+                self.tr('Uppercase'),
+                OCRTextPostprocess.UPPERCASE,
+                self.tr('Convert translated text to uppercase.'),
+            ),
+        )
+        for text, mode, tooltip in letter_case_options:
+            button = QRadioButton(text, letter_case_row)
+            button.setObjectName('ConfigLetterCaseOption')
+            button.setProperty('letterCaseMode', mode)
+            button.setToolTip(tooltip)
+            button.setChecked(pcfg.let_letter_case == mode)
+            button.toggled.connect(self.on_letter_case_changed)
+            self.let_letter_case_group.addButton(button)
+            self.let_letter_case_buttons[mode] = button
+            letter_case_layout.addWidget(button)
+        row = card.addRow(self.tr('Letter Case'), letter_case_row)
+        row.name_label.setToolTip(self.tr(
+            'Choose how translated text letter case is adjusted after keyword substitution.'
+        ))
+
+    def _setup_font_format_card(self, card: ConfigCard) -> None:
+        grid_widget = QWidget(card)
+        grid_widget.setObjectName('ConfigInlineRow')
+        grid = QGridLayout(grid_widget)
+        grid.setContentsMargins(0, 8, 0, 12)
+        grid.setHorizontalSpacing(24)
+        grid.setVerticalSpacing(4)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        flag_options = [self.tr('decide by program'), self.tr('use global setting')]
+        family_options = [self.tr('Keep existing'), self.tr('Always use global setting')]
+        comboboxes = []
+        for index, (name, options, slot) in enumerate((
+            (self.tr('Font Size'), flag_options, self.on_fntsize_flag_changed),
+            (self.tr('Stroke Size'), flag_options, self.on_fntstroke_flag_changed),
+            (self.tr('Font Color'), flag_options, self.on_fontcolor_flag_changed),
+            (self.tr('Stroke Color'), flag_options, self.on_font_scolor_flag_changed),
+            (self.tr('Effect'), flag_options, self.on_effect_flag_changed),
+            (self.tr('Alignment'), flag_options, self.on_alignment_flag_changed),
+            (self.tr('Writing-mode'), flag_options, self.on_writing_mode_flag_changed),
+            (self.tr('Font Family'), family_options, self.on_family_flag_changed),
+        )):
+            row, column = divmod(index, 2)
+            if row and not column:
+                grid.setRowMinimumHeight(row * 3 - 1, 4)
+            label = QLabel(name, grid_widget)
+            label.setObjectName('ConfigRowName')
+            combobox = config_combobox(options, scroll_widget=card)
+            combobox.setMaximumWidth(CONFIG_CONTENT_MAX_WIDTH)
+            combobox.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            combobox.activated.connect(slot)
+            grid.addWidget(label, row * 3, column)
+            grid.addWidget(combobox, row * 3 + 1, column)
+            comboboxes.append(combobox)
+        (
+            self.let_fntsize_combox,
+            self.let_fntstroke_combox,
+            self.let_fntcolor_combox,
+            self.let_fnt_scolor_combox,
+            self.let_effect_combox,
+            self.let_alignment_combox,
+            self.let_writing_mode_combox,
+            self.let_family_combox,
+        ) = comboboxes
+        card.vlayout.addWidget(grid_widget)
+
+    def _setup_vertical_layout_card(self, card: ConfigCard) -> None:
+        self.compact_vertical_punctuation_checker = card.addSwitch(
+            self.tr('Compact punctuation spacing'),
+            self.tr('Remove extra spacing around punctuation in vertical text.'),
+        )
+        self.compact_vertical_punctuation_checker.setChecked(
+            pcfg.compact_vertical_punctuation_spacing
+        )
+        self.compact_vertical_punctuation_checker.toggled.connect(
+            self.on_compact_vertical_punctuation_changed
+        )
+
+        auto_tcy_name = self.tr('Automatic Tate-chu-yoko')
+        auto_tcy_description = self.tr(
+            'Automatically combine matching character runs into one upright horizontal unit in vertical text.'
+        )
+        auto_tcy_controls = QWidget()
+        auto_tcy_controls.setObjectName('ConfigInlineRow')
+        auto_tcy_layout = QHBoxLayout(auto_tcy_controls)
+        auto_tcy_layout.setContentsMargins(0, 0, 0, 0)
+        auto_tcy_layout.setSpacing(12)
+        self.auto_tate_chu_yoko_apply_btn = QPushButton(self.tr('Apply'), auto_tcy_controls)
+        self.auto_tate_chu_yoko_checker = config_switch(auto_tcy_name, auto_tcy_description)
+        auto_tcy_layout.addWidget(self.auto_tate_chu_yoko_apply_btn)
+        auto_tcy_layout.addWidget(self.auto_tate_chu_yoko_checker)
+        card.addRow(
+            auto_tcy_name,
+            auto_tcy_controls,
+            auto_tcy_description,
+            toggle=self.auto_tate_chu_yoko_checker,
+        )
+
+        self.auto_tate_chu_yoko_options = ConfigCard(card, nested=True)
+        card.vlayout.addWidget(self.auto_tate_chu_yoko_options)
+        options = self.auto_tate_chu_yoko_options
+        self.auto_tate_chu_yoko_numbers = options.addSwitch(
+            self.tr('Numbers'),
+            tooltip=self.tr('Include consecutive digits from 0 to 9 in automatic runs.'),
+        )
+        self.auto_tate_chu_yoko_letters = options.addSwitch(
+            self.tr('Letters'),
+            tooltip=self.tr(
+                'Include consecutive Latin letters from A to Z and a to z in automatic runs.'
+            ),
+        )
+        self.auto_tate_chu_yoko_additional_chars = QLineEdit()
+        self.auto_tate_chu_yoko_additional_chars.setFixedWidth(CONFIG_CONTROL_WIDTH)
+        self.auto_tate_chu_yoko_additional_chars.setToolTip(self.tr(
+            'Other characters that can participate in an automatic run.'
+        ))
+        options.addRow(
+            self.tr('Additional Characters'), self.auto_tate_chu_yoko_additional_chars,
+        )
+        self.auto_tate_chu_yoko_max_length = QSpinBox()
+        self.auto_tate_chu_yoko_max_length.setObjectName('AutoTateChuYokoMaxLength')
+        self.auto_tate_chu_yoko_max_length.setRange(1, 99)
+        self.auto_tate_chu_yoko_max_length.setFixedWidth(CONFIG_CONTROL_WIDTH)
+        self.auto_tate_chu_yoko_max_length.setToolTip(self.tr(
+            'Maximum number of consecutive matching characters to combine.'
+        ))
+        options.addRow(self.tr('Maximum Run Length'), self.auto_tate_chu_yoko_max_length)
+
+        auto_tcy = pcfg.auto_tate_chu_yoko
+        self.auto_tate_chu_yoko_checker.setChecked(auto_tcy.enabled)
+        self.auto_tate_chu_yoko_max_length.setValue(auto_tcy.max_length)
+        self.auto_tate_chu_yoko_numbers.setChecked(auto_tcy.include_numbers)
+        self.auto_tate_chu_yoko_letters.setChecked(auto_tcy.include_letters)
+        self.auto_tate_chu_yoko_additional_chars.setText(
+            auto_tcy.additional_chars
+        )
+        self.auto_tate_chu_yoko_options.setVisible(auto_tcy.enabled)
+        self.auto_tate_chu_yoko_apply_btn.setVisible(auto_tcy.enabled)
+
+        self.auto_tate_chu_yoko_checker.toggled.connect(
+            self.on_auto_tate_chu_yoko_changed
+        )
+        self.auto_tate_chu_yoko_apply_btn.clicked.connect(
+            self.on_apply_auto_tate_chu_yoko_clicked
+        )
+        self.auto_tate_chu_yoko_max_length.valueChanged.connect(
+            self.on_auto_tate_chu_yoko_max_length_changed
+        )
+        self.auto_tate_chu_yoko_numbers.toggled.connect(
+            self.on_auto_tate_chu_yoko_numbers_changed
+        )
+        self.auto_tate_chu_yoko_letters.toggled.connect(
+            self.on_auto_tate_chu_yoko_letters_changed
+        )
+        self.auto_tate_chu_yoko_additional_chars.textChanged.connect(
+            self.on_auto_tate_chu_yoko_additional_chars_changed
+        )
+
+    def _add_font_backend_row(self, card: ConfigCard) -> None:
+        self.font_backend_combobox = None
+        if sys.platform not in ('win32', 'darwin'):
+            return
+        self._font_backend_key = 'windows' if sys.platform == 'win32' else 'macos'
+        backends = [('default', self.tr('Default')), ('freetype', 'FreeType')]
+        if sys.platform == 'win32':
+            backends.insert(1, ('gdi', 'GDI'))
+        controls = QWidget()
+        controls.setObjectName('ConfigInlineRow')
+        controls_layout = QHBoxLayout(controls)
+        controls_layout.setContentsMargins(0, 0, 0, 0)
+        controls_layout.setSpacing(8)
+        self.font_backend_restart_button = QPushButton(self.tr('Restart to apply'), controls)
+        self.font_backend_restart_button.hide()
+        self.font_backend_restart_button.clicked.connect(self.restart_requested.emit)
+        controls_layout.addWidget(self.font_backend_restart_button)
+        self.font_backend_combobox = config_combobox(
+            [label for _value, label in backends], scroll_widget=card,
+        )
+        self.font_backend_combobox.setFixedWidth(CONFIG_CONTROL_WIDTH)
+        controls_layout.addWidget(self.font_backend_combobox)
+        for index, (value, _label) in enumerate(backends):
+            self.font_backend_combobox.setItemData(index, value)
+        self.font_backend_combobox.setCurrentIndex(max(
+            0, self.font_backend_combobox.findData(pcfg.font_backend[self._font_backend_key]),
+        ))
+        self._active_font_backend = self.font_backend_combobox.currentData()
+        card.addRow(self.tr('Font backend'), controls, self.tr(
+            'Choose the Qt font engine. GDI supports tools such as NexusFont on Windows. '
+            'Changes require a restart.'
+        ))
+        self.font_backend_combobox.activated.connect(self.on_font_backend_changed)
+
+    def _setup_spellcheck_page(self, page: ConfigBlock) -> None:
+        card = page.addCard()
+        self.spellcheck_checker = card.addSwitch(self.tr('Enable'))
+        self.spellcheck_checker.stateChanged.connect(self.on_spellcheck_changed)
+        self.spellcheck_on_source_checker = card.addSwitch(self.tr('Apply for source text'))
+        self.spellcheck_on_source_checker.stateChanged.connect(self.on_spellcheck_on_source_changed)
+        self.spellcheck_distance_spin = QSpinBox()
+        self.spellcheck_distance_spin.setObjectName('SpellCheckDistanceSpin')
+        self.spellcheck_distance_spin.setRange(1, 4)
+        self.spellcheck_distance_spin.setFixedWidth(CONFIG_CONTROL_WIDTH)
+        self.spellcheck_distance_spin.valueChanged.connect(self.on_spellcheck_distance_changed)
+        card.addRow(
+            self.tr('Edit Distance'),
+            self.spellcheck_distance_spin,
+            self.tr('Higher value, slower analysis'),
+        )
+        self.manage_words_btn = QPushButton(self.tr('Edit...'))
+        self.manage_words_btn.clicked.connect(self.open_words_manager)
+        card.addRow(self.tr('Dictionary Words'), self.manage_words_btn)
+
+        card = page.addCard(self.tr('Repository Dictionaries'))
+        self.repo_dicts_list = self._add_dictionary_list(card, 150)
+        self.repo_dicts_list.itemChanged.connect(self.on_repo_dict_item_changed)
+
+        card = page.addCard(self.tr('External Dictionaries'))
+        self.external_dicts_list = self._add_dictionary_list(card, 96)
+        buttons_layout = QHBoxLayout()
+        buttons_layout.setContentsMargins(0, 0, 0, 10)
+        buttons_layout.setSpacing(8)
+        self.add_ext_btn = QPushButton(self.tr('Add Dictionary...'), card)
+        self.add_ext_btn.clicked.connect(self.add_external_dictionary)
+        self.remove_ext_btn = QPushButton(self.tr('Remove Selected'), card)
+        self.remove_ext_btn.clicked.connect(self.remove_external_dictionary)
+        buttons_layout.addStretch()
+        buttons_layout.addWidget(self.add_ext_btn)
+        buttons_layout.addWidget(self.remove_ext_btn)
+        card.vlayout.addLayout(buttons_layout)
+
+    @staticmethod
+    def _add_dictionary_list(card: ConfigCard, height: int) -> QListWidget:
+        dictionary_list = QListWidget(card)
+        dictionary_list.setObjectName('SpellCheckDictionaryList')
+        dictionary_list.setFixedHeight(height)
+        dictionary_list.scrollbar_v = ScrollBar(Qt.Orientation.Vertical, dictionary_list, hover_style=True)
+        dictionary_list.scrollbar_h = ScrollBar(Qt.Orientation.Horizontal, dictionary_list, hover_style=True)
+        card.vlayout.addSpacing(8)
+        card.vlayout.addWidget(dictionary_list)
+        card.vlayout.addSpacing(10)
+        return dictionary_list
+
     def on_runcache_changed(self):
         pcfg.module.empty_runcache = self.empty_runcache_checker.isChecked()
 
@@ -1497,7 +1128,7 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
         self.reinstall_torch_btn.setEnabled(False)
 
     def addConfigBlock(self, header: str, parent_item: TableItem, section_key: str) -> ConfigBlock:
-        cb = ConfigBlock(parent=self)
+        cb = ConfigBlock(header, parent=self)
         self.configContent.addConfigBlock(cb, section_key)
         self.configTable.addSection(parent_item, header, section_key)
         return cb
