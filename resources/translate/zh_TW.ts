@@ -6527,6 +6527,319 @@ Then restart Photoshop. Explorer will now open the source file and destination l
     </message>
 </context>
 <context>
+    <name>ShortcutDialog</name>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="38"/>
+        <source>Keyboard Shortcuts</source>
+        <translation>快捷鍵一覽</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="109"/>
+        <source>Open the run window</source>
+        <translation>開啟執行視窗</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="110"/>
+        <source>Open folder</source>
+        <translation>開啟資料夾</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="111"/>
+        <source>Save project</source>
+        <translation>儲存專案</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="112"/>
+        <source>Undo</source>
+        <translation>復原</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="113"/>
+        <source>Redo</source>
+        <translation>重做</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="114"/>
+        <source>Search this page</source>
+        <translation>搜尋目前頁面</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="115"/>
+        <source>Search all pages</source>
+        <translation>搜尋所有頁面</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="116"/>
+        <source>Region merge tool</source>
+        <translation>區域合併工具</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="117"/>
+        <source>Photoshop Bridge</source>
+        <translation>Photoshop 橋接</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="118"/>
+        <source>Show this list</source>
+        <translation>顯示這份清單</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="119"/>
+        <source>Cancel or finish the current action</source>
+        <translation>取消或結束目前的操作</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="122"/>
+        <source>Previous page</source>
+        <translation>上一頁</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="123"/>
+        <source>Next page</source>
+        <translation>下一頁</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="124"/>
+        <source>Switch between the original image and the result</source>
+        <translation>切換原圖與成品</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="125"/>
+        <source>Text editing mode</source>
+        <translation>文字編輯模式</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="126"/>
+        <source>Drawing mode</source>
+        <translation>畫板模式</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="129"/>
+        <source>Zoom in or out</source>
+        <translation>放大或縮小</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="131"/>
+        <source>Ctrl+Mouse wheel</source>
+        <translation>Ctrl+滾輪</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="132"/>
+        <source>Middle-button drag</source>
+        <translation>按住中鍵拖曳</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="132"/>
+        <source>Move the view</source>
+        <translation>移動畫面</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="135"/>
+        <source>Hand tool</source>
+        <translation>手形工具</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="136"/>
+        <source>Inpaint brush</source>
+        <translation>修復筆刷</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="137"/>
+        <source>Pen</source>
+        <translation>畫筆</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="138"/>
+        <source>Rectangle tool</source>
+        <translation>矩形工具</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="139"/>
+        <source>Inpaint the selected rectangle</source>
+        <translation>修復選取的矩形範圍</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="140"/>
+        <source>Discard the current selection</source>
+        <translation>取消目前的選取範圍</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="141"/>
+        <source>Right-button drag</source>
+        <translation>按住右鍵拖曳</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="141"/>
+        <source>Erase</source>
+        <translation>擦除</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="142"/>
+        <source>Alt+Left-button drag</source>
+        <translation>Alt+左鍵拖曳</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="142"/>
+        <source>Change the brush size</source>
+        <translation>調整筆刷大小</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="144"/>
+        <source>Shift+Click</source>
+        <translation>Shift+點選</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="145"/>
+        <source>Draw a straight line from the last point</source>
+        <translation>從上一點畫直線</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="149"/>
+        <source>Turn text box creation on or off</source>
+        <translation>開啟或關閉新增文字框</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="152"/>
+        <source>Create a text box, or select several when creation is off</source>
+        <translation>新增文字框；未開啟新增時為框選</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="154"/>
+        <source>Select all text boxes</source>
+        <translation>全選文字框</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="156"/>
+        <source>Alt+Arrow keys</source>
+        <translation>Alt+方向鍵</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="157"/>
+        <source>Go to the previous or next text box</source>
+        <translation>切換到上一個或下一個文字框</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="161"/>
+        <source>Go to the previous or next text box while typing</source>
+        <translation>輸入文字時切換到上一個或下一個文字框</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="163"/>
+        <source>Arrow keys</source>
+        <translation>方向鍵</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="163"/>
+        <source>Nudge the selected text boxes</source>
+        <translation>微調選取文字框的位置</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="164"/>
+        <source>Move the selected text boxes with the mouse</source>
+        <translation>用滑鼠移動選取的文字框</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="165"/>
+        <source>Scale the selected text box with the mouse</source>
+        <translation>用滑鼠縮放選取的文字框</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="166"/>
+        <source>Lock to one axis while moving or scaling</source>
+        <translation>移動或縮放時鎖定單一方向</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="167"/>
+        <source>Show or hide text box numbers</source>
+        <translation>顯示或隱藏文字框編號</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="170"/>
+        <source>Copy or paste text boxes</source>
+        <translation>複製或貼上文字框</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="174"/>
+        <source>Copy or paste source text</source>
+        <translation>複製或貼上原文</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="176"/>
+        <source>Delete text boxes</source>
+        <translation>刪除文字框</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="179"/>
+        <source>Delete text boxes and restore the original image there</source>
+        <translation>刪除文字框並還原該處原圖</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="183"/>
+        <source>Run OCR again</source>
+        <translation>重新 OCR</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="184"/>
+        <source>Translate again</source>
+        <translation>重新翻譯</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="185"/>
+        <source>Inpaint again</source>
+        <translation>重新抹字</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="186"/>
+        <source>Auto layout</source>
+        <translation>自動排版</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="187"/>
+        <source>Bold</source>
+        <translation>粗體</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="188"/>
+        <source>Italic</source>
+        <translation>斜體</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="189"/>
+        <source>Underline</source>
+        <translation>底線</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="190"/>
+        <source>Capitalize</source>
+        <translation>字首大寫</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="191"/>
+        <source>Apply text style 1 to 9, or 10</source>
+        <translation>套用第 1～9 個或第 10 個文字樣式</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="195"/>
+        <source>General</source>
+        <translation>一般</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="196"/>
+        <source>Pages and view</source>
+        <translation>翻頁與檢視</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="200"/>
+        <source>Text boxes</source>
+        <translation>文字框</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="201"/>
+        <source>Selected text boxes</source>
+        <translation>選取文字框後</translation>
+    </message>
+</context>
+<context>
     <name>SpellCheckManager</name>
     <message>
         <source>Install Dependency</source>
@@ -7914,6 +8227,11 @@ Then restart Photoshop. Explorer will now open the source file and destination l
         <location filename="../../ballontranslator/ui/mainwindowbars.py" line="418"/>
         <source>区域合并工具</source>
         <translation>區域合併工具</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="434"/>
+        <source>Keyboard Shortcuts</source>
+        <translation>快捷鍵一覽</translation>
     </message>
 </context>
 <context>

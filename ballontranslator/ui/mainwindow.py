@@ -56,6 +56,7 @@ from .font_change_detection import FontChangeDetector
 from .font_refresh import FontRefreshController
 from .update_dialog import UpdateReleaseDialog
 from .run_pipeline_dialog import RunPipelineDialog
+from .shortcut_dialog import ShortcutDialog
 from .custom_widget import ScrollBar, Widget, ViewWidget
 from .global_search_widget import GlobalSearchWidget
 from .llm_context_editor import LLMContextEditor
@@ -1121,6 +1122,8 @@ class MainWindow(mainwindow_cls):
         self.titleBar.font_exclusion_trigger.connect(
             self.configPanel.show_font_exclusion_dialog
         )
+        self.shortcut_dialog: Optional[ShortcutDialog] = None
+        self.titleBar.shortcut_list_trigger.connect(self.show_shortcut_dialog)
 
         shortcutA = QShortcut(QKeySequence("A"), self)
         shortcutA.activated.connect(self.shortcutBefore)
@@ -1395,6 +1398,13 @@ class MainWindow(mainwindow_cls):
             self.merge_dialog.activateWindow()
         else:
             self.merge_dialog.show()
+
+    def show_shortcut_dialog(self) -> None:
+        if self.shortcut_dialog is None:
+            self.shortcut_dialog = ShortcutDialog(self)
+        self.shortcut_dialog.show()
+        self.shortcut_dialog.raise_()
+        self.shortcut_dialog.activateWindow()
 
     def on_open_photoshop_bridge(self):
         """Open Photoshop Bridge & Tools dialog"""

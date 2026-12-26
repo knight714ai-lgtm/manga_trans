@@ -430,6 +430,10 @@ class TitleBar(Widget):
 
         fontExclusionAction = QAction(self.tr('Font Exclusion'), self)
         self.font_exclusion_trigger = fontExclusionAction.triggered
+
+        shortcutListAction = QAction(self.tr('Keyboard Shortcuts'), self)
+        shortcutListAction.setShortcut(QKeySequence('F1'))
+        self.shortcut_list_trigger = shortcutListAction.triggered
         
         toolsMenu = QMenu(self.toolsToolBtn)
         toolsMenu.addAction(mergeToolAction)
@@ -437,6 +441,8 @@ class TitleBar(Widget):
         toolsMenu.addAction(self.path_reorder_action)
         toolsMenu.addSeparator()
         toolsMenu.addAction(fontExclusionAction)
+        toolsMenu.addSeparator()
+        toolsMenu.addAction(shortcutListAction)
         self.toolsToolBtn.setMenu(toolsMenu)
         self.toolsToolBtn.setPopupMode(QToolButton.InstantPopup)
 

@@ -175,6 +175,7 @@ OCR & Translate Selected Area
 </p>
 
 ## Shortcuts
+* ```F1``` (or Tools -> Keyboard Shortcuts) to list all shortcuts.
 * ```A```/```D``` or ```pageUp```/```Down``` to turn the page
 * ```Ctrl+Z```, ```Ctrl+Shift+Z``` to undo/redo most operations. (note the undo stack will be cleared after you turn the page)
 * ```T``` to text-editting mode (or the "T" button on the bottom toolbar).

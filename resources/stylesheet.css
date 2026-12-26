@@ -881,11 +881,13 @@ QPushButton#UpdateDialogPrimaryButton:pressed {
     background-color: #187fc3;
 }
 
-QDialog#FontExcludeDialog {
+QDialog#FontExcludeDialog,
+QDialog#ShortcutDialog {
     background-color: transparent;
 }
 
-QFrame#FontExcludeSurface {
+QFrame#FontExcludeSurface,
+QFrame#ShortcutSurface {
     color: @qwidgetForegroundColor;
     background-color: @qwidgetBackgroundColor;
     border: 1px solid @borderColor;
@@ -894,7 +896,14 @@ QFrame#FontExcludeSurface {
 
 QWidget#FontExcludeTitleBar,
 QLabel#FontExcludeTitle,
-QLabel#FontExcludeListTitle {
+QLabel#FontExcludeListTitle,
+QWidget#ShortcutTitleBar,
+QLabel#ShortcutTitle,
+QLabel#ShortcutSectionTitle,
+QLabel#ShortcutDescription,
+QWidget#ShortcutContent,
+QScrollArea#ShortcutScrollArea,
+QScrollArea#ShortcutScrollArea QWidget#qt_scrollarea_viewport {
     background-color: transparent;
 }
 
@@ -926,14 +935,29 @@ QLabel#ModuleParamEmptyLabel {
     font-size: 13px;
 }
 
-QLabel#FontExcludeTitle {
+QLabel#FontExcludeTitle,
+QLabel#ShortcutTitle {
     font-size: 18px;
     font-weight: 600;
 }
 
-QLabel#FontExcludeListTitle {
+QLabel#FontExcludeListTitle,
+QLabel#ShortcutSectionTitle {
     font-size: 13px;
     font-weight: 600;
+}
+
+QLabel#ShortcutDescription {
+    font-size: 13px;
+}
+
+QLabel#ShortcutKey {
+    padding: 2px 8px;
+    color: @qwidgetForegroundColor;
+    background-color: @emptyContentBackgroundColor;
+    border: 1px solid @borderColor;
+    border-radius: 5px;
+    font-size: 12px;
 }
 
 QLineEdit#FontExcludeSearch {
