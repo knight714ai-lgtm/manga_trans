@@ -1,4 +1,5 @@
 import copy
+import gc
 import json
 import math
 import os
@@ -154,6 +155,13 @@ class TextTransformTestBase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self) -> None:
+        # A finished test's Canvas is only freed by the cyclic GC, and its
+        # queued scene update still runs in the next test's processEvents().
+        # That update calls TextBlkItem.boundingRect(); a GC pass there frees
+        # the scene while Qt is walking it. Registered first, this runs last.
+        self.addCleanup(gc.collect)
 
     def _make_pair(self, index, text, vertical):
         block = TextBlock([0, 0, 600, 300])
@@ -1560,6 +1568,7 @@ class TextTransformPanelTest(TextTransformTestBase):
 
 class TextItemMoveTest(TextTransformTestBase):
     def setUp(self) -> None:
+        super().setUp()
         self.host = QWidget()
         self.canvas = Canvas(self.host)
         self.canvas.editor_index = 1
