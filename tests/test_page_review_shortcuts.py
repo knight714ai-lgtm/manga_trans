@@ -6,15 +6,17 @@ from unittest.mock import Mock, patch
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import numpy as np
-from qtpy.QtCore import QCoreApplication, QEvent
+from qtpy.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from qtpy.QtGui import QWheelEvent
+from qtpy.QtTest import QTest
 from qtpy.QtWidgets import QApplication
 
-from ballontranslator.ui import mainwindow
+from ballontranslator.ui import canvas as canvas_module, mainwindow
 from ballontranslator.ui.canvas import Canvas
 from ballontranslator.ui.mainwindow import MainWindow, PageListView
 from ballontranslator.ui.misc import pixmap2ndarray
 from ballontranslator.ui.text_engine.item import TextBlkItem
-from ballontranslator.utils.config import pcfg
+from ballontranslator.utils.config import ProgramConfig, pcfg
 from ballontranslator.utils.proj_imgtrans import ProjImgTrans
 from ballontranslator.utils.textblock import TextBlock
 
@@ -90,6 +92,95 @@ class OriginalPreviewTests(unittest.TestCase):
         self.assertEqual(self.canvas.textLayer.opacity(), 1)
 
 
+class PageViewTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self) -> None:
+        self.canvas = Canvas()
+        self.view = self.canvas.gv
+        self.view.resize(500, 400)
+        self.view.show()
+        self.open_page(300, 900)
+        self.turns = []
+        self.view.page_turn_requested.connect(self.turns.append)
+
+    def tearDown(self) -> None:
+        self.view.deleteLater()
+        self.canvas.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+    def open_page(self, width: int, height: int) -> None:
+        project = ProjImgTrans()
+        project.img_array = np.full((height, width, 3), 230, np.uint8)
+        project.inpainted_array = project.img_array
+        self.canvas.imgtrans_proj = project
+        self.canvas.updateCanvas()
+        self.canvas.fit_page_height()
+        self.app.processEvents()
+
+    def wheel(self, delta: int, modifiers=Qt.KeyboardModifier.NoModifier) -> None:
+        pos = QPointF(50, 50)
+        self.app.sendEvent(self.view.viewport(), QWheelEvent(
+            pos, pos, QPoint(), QPoint(0, delta), Qt.MouseButton.NoButton, modifiers,
+            Qt.ScrollPhase.NoScrollPhase, False,
+        ))
+
+    def assert_fits(self, height: int) -> None:
+        shown = self.canvas.scale_factor * height
+        self.assertAlmostEqual(shown, self.view.maximumViewportSize().height(), delta=1)
+        self.assertEqual(self.view.verticalScrollBar().maximum(), 0)
+
+    def test_pages_open_at_view_height_and_follow_it_until_zoomed(self) -> None:
+        self.assert_fits(900)
+        self.view.resize(700, 610)
+        self.app.processEvents()
+        self.assert_fits(900)
+        self.canvas.scaleUp()
+        zoomed = self.canvas.scale_factor
+        self.view.resize(500, 400)
+        self.app.processEvents()
+        self.assertEqual(self.canvas.scale_factor, zoomed)
+        for size in ((300, 200), (2000, 1500)):
+            self.open_page(*size)
+            self.assert_fits(size[1])
+
+    def test_wheel_turns_pages_only_when_the_page_height_is_visible(self) -> None:
+        with patch.object(canvas_module, 'PAGE_TURN_GUARD_MS', 0):
+            self.wheel(-120)
+            self.wheel(120)
+            self.assertEqual(self.turns, [1, -1])
+            # Touchpad fractions add up; changing direction starts over.
+            for delta in (-60, 60, -60):
+                self.wheel(delta)
+            self.assertEqual(self.turns, [1, -1])
+            self.wheel(-60)
+            self.assertEqual(self.turns, [1, -1, 1])
+            self.wheel(120, Qt.KeyboardModifier.ControlModifier)
+            self.wheel(120, Qt.KeyboardModifier.ControlModifier)
+            before = self.view.verticalScrollBar().value()
+            self.wheel(-120)
+            self.assertGreater(self.view.verticalScrollBar().value(), before)
+            self.assertEqual(self.turns, [1, -1, 1])
+
+    def test_wheel_steps_queued_during_a_page_load_are_dropped(self) -> None:
+        with patch.object(canvas_module, 'PAGE_TURN_GUARD_MS', 60_000):
+            for _ in range(4):
+                self.wheel(-120)
+        self.assertEqual(self.turns, [1])
+
+    def test_mouse_side_buttons_turn_pages(self) -> None:
+        QTest.mouseClick(self.view.viewport(), Qt.MouseButton.ForwardButton)
+        QTest.mouseClick(self.view.viewport(), Qt.MouseButton.BackButton)
+        QTest.mouseDClick(self.view.viewport(), Qt.MouseButton.BackButton)
+        self.assertEqual(self.turns[:2], [1, -1])
+        self.assertEqual(set(self.turns[2:]), {-1})
+
+    def test_page_list_is_shown_by_default(self) -> None:
+        self.assertTrue(ProgramConfig().show_page_list)
+
+
 class PageActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -122,6 +213,16 @@ class PageActionTests(unittest.TestCase):
             MainWindow._turn_page(self.owner, -1)
             self.assertEqual(self.pages.currentRow(), 2)
             self.assertEqual(hint.call_count, 2)
+
+    def test_mouse_page_turns_stop_at_the_ends_and_while_typing(self) -> None:
+        self.owner._turn_page = MethodType(MainWindow._turn_page, self.owner)
+        self.owner.canvas.editing_textblkitem = object()
+        MainWindow.on_canvas_page_turn(self.owner, 1)
+        self.assertEqual(self.pages.currentRow(), 1)
+        self.owner.canvas.editing_textblkitem = None
+        for step, expected in ((1, 2), (1, 2), (-1, 1), (-1, 0), (-1, 0)):
+            MainWindow.on_canvas_page_turn(self.owner, step)
+            self.assertEqual(self.pages.currentRow(), expected)
 
     def test_rerun_targets_only_the_current_page_after_confirmation(self) -> None:
         self.owner._confirm_rerun_page.return_value = False

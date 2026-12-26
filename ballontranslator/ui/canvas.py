@@ -4,7 +4,7 @@ from uuid import uuid4
 import os
 
 from qtpy.QtWidgets import QApplication, QMenu, QGraphicsScene, QGraphicsSceneDragDropEvent , QGraphicsView, QGraphicsSceneDragDropEvent, QGraphicsRectItem, QGraphicsItem, QScrollBar, QGraphicsPixmapItem, QGraphicsSceneMouseEvent, QGraphicsSceneContextMenuEvent, QRubberBand
-from qtpy.QtCore import Qt, QRectF, QPointF, QPoint, Signal, QSize, QSizeF, QEvent, QTimer
+from qtpy.QtCore import Qt, QRectF, QPointF, QPoint, Signal, QSize, QSizeF, QEvent, QTimer, QElapsedTimer
 from qtpy.QtGui import QKeySequence, QPixmap, QImage, QHideEvent, QKeyEvent, QMouseEvent, QWheelEvent, QResizeEvent, QPainter, QPen, QPainterPath, QCursor, QNativeGestureEvent
 from qtpy.QtWidgets import QGraphicsLineItem, QGraphicsPathItem
 from qtpy.QtCore import QLineF
@@ -36,6 +36,9 @@ from ballontranslator.utils.proj_imgtrans import ProjImgTrans
 CANVAS_SCALE_MAX = 10.0
 CANVAS_SCALE_MIN = 0.01
 CANVAS_SCALE_SPEED = 0.1
+WHEEL_NOTCH = 120
+# Wheel steps queued while a page loads must not skip over the pages after it.
+PAGE_TURN_GUARD_MS = 80
 
 
 def _segment_rect_entry(
@@ -84,6 +87,7 @@ class CustomGV(QGraphicsView):
     view_resized = Signal()
     hide_canvas = Signal()
     ctrl_released = Signal()
+    page_turn_requested = Signal(int)
     magic_wand_hover = Signal(QPointF)
     magic_wand_hover_left = Signal()
     canvas: Optional["Canvas"] = None
@@ -96,6 +100,8 @@ class CustomGV(QGraphicsView):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setMouseTracking(True)
+        self._wheel_delta = 0
+        self._page_turn_timer = QElapsedTimer()
 
     def viewportEvent(self, event: QEvent) -> bool:
         canvas = self.canvas
@@ -127,7 +133,49 @@ class CustomGV(QGraphicsView):
             else:
                 self.scale_down_signal.emit()
             return
+        delta = event.angleDelta().y()
+        scroll_bar = self.verticalScrollBar()
+        if (
+            delta
+            and event.modifiers() == Qt.KeyboardModifier.NoModifier
+            and event.buttons() == Qt.MouseButton.NoButton
+            and scroll_bar.minimum() == scroll_bar.maximum()
+        ):
+            # The whole page height is visible, so there is nothing to scroll.
+            self._turn_page_by_wheel(delta)
+            event.accept()
+            return
         return super().wheelEvent(event)
+
+    def _turn_page_by_wheel(self, delta: int) -> None:
+        if self._page_turn_timer.isValid() and self._page_turn_timer.elapsed() < PAGE_TURN_GUARD_MS:
+            return
+        if delta * self._wheel_delta < 0:
+            self._wheel_delta = 0
+        # Touchpads report fractions of a notch.
+        self._wheel_delta += delta
+        if abs(self._wheel_delta) < WHEEL_NOTCH:
+            return
+        self._wheel_delta = 0
+        self.page_turn_requested.emit(-1 if delta > 0 else 1)
+        self._page_turn_timer.start()
+
+    def _handle_side_button(self, event: QMouseEvent) -> bool:
+        step = {Qt.MouseButton.BackButton: -1, Qt.MouseButton.ForwardButton: 1}.get(event.button())
+        if step is None:
+            return False
+        self.page_turn_requested.emit(step)
+        event.accept()
+        return True
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if not self._handle_side_button(event):
+            super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        # The second of two quick presses arrives as a double click.
+        if not self._handle_side_button(event):
+            super().mouseDoubleClickEvent(event)
 
     def keyReleaseEvent(self, event: QKeyEvent) -> None:
         if event.key() == QKEY.Key_Control:
@@ -255,6 +303,8 @@ class Canvas(QGraphicsScene):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.scale_factor = 1.
+        # Follow the view height until the user zooms this page.
+        self._fit_page_height = False
         self.textblock_mode = False
         self.order_badges_visible = True
         self.creating_textblock = False
@@ -331,9 +381,8 @@ class Canvas(QGraphicsScene):
         self.txtblkProjectiveControl = TextProjectiveTransformControl()
         
         self.baseLayer = QGraphicsRectItem()
-        pen = QPen()
-        pen.setColor(Qt.GlobalColor.transparent)
-        self.baseLayer.setPen(pen)
+        # Even a transparent outline would make the scene larger than the page.
+        self.baseLayer.setPen(QPen(Qt.PenStyle.NoPen))
 
         # Review-only state: it must never reach pcfg or exported pixels.
         self.original_preview = False
@@ -474,13 +523,24 @@ class Canvas(QGraphicsScene):
         self._restore_viewport_cursor()
 
     def scaleUp(self) -> None:
+        self._fit_page_height = False
         self.scaleImage(1 + CANVAS_SCALE_SPEED)
 
     def scaleDown(self) -> None:
+        self._fit_page_height = False
         self.scaleImage(1 - CANVAS_SCALE_SPEED)
 
     def scaleBy(self, value: float) -> None:
+        self._fit_page_height = False
         self.scaleImage(value)
+
+    def fit_page_height(self) -> None:
+        """Scale the page to the view height and keep it there until a manual zoom."""
+        self._fit_page_height = True
+        height = self.baseLayer.rect().height() * self.scale_factor
+        view_height = self.gv.maximumViewportSize().height()
+        if height > 0 and view_height > 0:
+            self.scaleImage(view_height / height)
 
     def refresh_text_shape_control(self, *_args: object) -> None:
         # One view change can emit resize and both scrollbar signals.
@@ -789,6 +849,8 @@ class Canvas(QGraphicsScene):
         pos = self.search_widget.pos()
         pos.setX(x-30)
         self.search_widget.move(pos)
+        if self._fit_page_height:
+            self.fit_page_height()
         self.refresh_text_shape_control()
         self.gv.viewport().update()
         
