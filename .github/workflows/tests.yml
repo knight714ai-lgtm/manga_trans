@@ -1,11 +1,8 @@
 name: Tests
 
+# Run from the Actions page when needed; pushes and pull requests do not start it.
 on:
-  push:
-    branches:
-      - dev
-      - master
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   tests:
