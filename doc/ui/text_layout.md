@@ -67,6 +67,11 @@ punctuation path. Compact punctuation shortens eligible punctuation cells
 without clipping their ink. Repeated dashes, bars, leaders, and ellipses form
 indivisible runs, with character spacing applied after the run.
 
+Outside bubble-guided flow, a wrapped column does not open with closing
+punctuation: the preceding character moves with it, without separating that
+character from an opening bracket. The native break stays when the column has no
+earlier character to move or the mark would still not fit below it.
+
 Tate-chu-yoko (TCY) is an authored horizontal run occupying one vertical cell.
 Only its selected range participates in shaping; surrounding whitespace keeps
 vertical cells. Multi-character runs shape full-width forms as narrow equivalents

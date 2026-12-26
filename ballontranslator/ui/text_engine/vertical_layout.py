@@ -93,6 +93,14 @@ PUNSET_NONBRACKET = {
     '〜', '‐', '゠', 'ー', '〰', '‑', '‒', '－', 'ｰ', '⸻', '⹀',
 }
 PUNSET_JAPANESE_SIDEWAYS = {'：', '；'}
+# Marks that should follow another character rather than open a wrapped column.
+PUNSET_NO_COLUMN_START = (
+    PUNSET_ALIGNTOPRIGHT
+    | PUNSET_BRACKETR
+    | PUNSET_INSEPARABLE_REPEAT
+    | PUNSET_NONBRACKET
+    | set('·・‧‽｡､｣:;')
+)
 # Orientation additions must not change bearing or compact-spacing classes.
 PUNSET_VERNEEDROTATE = (
     PUNSET_NONBRACKET
@@ -703,7 +711,7 @@ class VerticalTextDocumentLayout(SceneTextLayout):
             self.text_padding = 0
             block = doc.firstBlock()
             while block.isValid():
-                self.layoutBlock(block)
+                self._layout_block_with_punctuation(block)
                 block = block.next()
 
         enlarged = False
@@ -2317,13 +2325,113 @@ class VerticalTextDocumentLayout(SceneTextLayout):
         self._tate_chu_yoko_runs[(block.blockNumber(), start)] = run
         return run
 
-    def layoutBlock(self, block: QTextBlock) -> None:
+    def _punctuation_break(
+        self, block: QTextBlock, column_start: int, overflow_line: int,
+    ) -> Optional[int]:
+        """Find an earlier break that keeps a column from opening with a mark.
+
+        Lines are the block's vertical cells. ``None`` keeps the native break.
+
+        >>> callable(VerticalTextDocumentLayout._punctuation_break)
+        True
+        """
+        text = block.text()
+        layout = block.layout()
+
+        def content(number: int) -> str:
+            line = layout.lineAt(number)
+            return _utf16_slice(text, line.textStart(), line.textLength()).strip()
+
+        if content(overflow_line)[:1] not in PUNSET_NO_COLUMN_START:
+            return None
+        for number in range(overflow_line - 1, column_start, -1):
+            current, previous = content(number), content(number - 1)
+            if (
+                not current
+                or current[0] in PUNSET_NO_COLUMN_START
+                or previous[-1:] in PUNSET_BRACKETL
+            ):
+                continue
+            position = layout.lineAt(number).textStart()
+            absolute = block.position() + position
+            if any(
+                metric.unit.start < absolute
+                for metric in self._ruby_metrics[-1].overlapping(absolute, absolute + 1)
+            ):
+                continue
+            return position
+        return None
+
+    def _layout_block_with_punctuation(self, block: QTextBlock) -> None:
+        """Lay out one paragraph without stranding punctuation in a new column.
+
+        Qt cannot rewind a QTextLayout, so an unwanted break repeats the
+        paragraph with an earlier one. Bubble flow plans its own legal breaks.
+
+        >>> callable(VerticalTextDocumentLayout._layout_block_with_punctuation)
+        True
+        """
+        records = (
+            self.x_offset_lst, self.y_offset_lst, self.line_spaces_lst,
+            self.per_char_records, self.text_combine_ranges, self._ruby_metrics,
+        )
+        sizes = [len(record) for record in records]
+        extents = (
+            self.min_height, self.layout_left, self.shrink_width, self.shrink_height,
+        )
+        breaks: dict[int, int] = {}
+        kept = set()
+        while True:
+            overflow_lines = self.layoutBlock(block, frozenset(breaks))
+            if self.flow_profile is not None or block.layout().preeditAreaText():
+                return
+            column_start = 0
+            changed = False
+            for number in overflow_lines:
+                position = block.layout().lineAt(number).textStart()
+                if position not in kept and position not in breaks:
+                    failed = next(
+                        (start for start, mark in breaks.items() if mark == position),
+                        None,
+                    )
+                    if failed is not None:
+                        # The mark still does not fit below the moved character;
+                        # keep the native break instead of adding a column.
+                        del breaks[failed]
+                        kept.add(position)
+                        changed = True
+                        break
+                    earlier = self._punctuation_break(block, column_start, number)
+                    if earlier is not None:
+                        breaks[earlier] = position
+                        changed = True
+                        break
+                column_start = number
+            if not changed:
+                return
+            # The first paragraph starts its own x/y records on every pass.
+            for record, size in zip(records, sizes):
+                del record[size:]
+            (
+                self.min_height, self.layout_left, self.shrink_width, self.shrink_height,
+            ) = extents
+
+    def layoutBlock(
+        self, block: QTextBlock, forced_breaks: frozenset[int] = frozenset(),
+    ) -> List[int]:
+        """Place one paragraph and return the line numbers that opened columns.
+
+        ``forced_breaks`` holds block-local UTF-16 positions that must do so.
+
+        >>> callable(VerticalTextDocumentLayout.layoutBlock)
+        True
+        """
         doc = self.document()
         compact_punctuation = pcfg.compact_vertical_punctuation_spacing
 
         blk_text = block.text()
         if self._reuse_plain_column(block, blk_text):
-            return
+            return []
         self._plain_column_cache.pop(block.blockNumber(), None)
         block.clearLayout()
         clear_horizontal_ruby_layout(block)
@@ -2405,7 +2513,7 @@ class VerticalTextDocumentLayout(SceneTextLayout):
         char_records = {}
         line_char_ids = []
         active_ruby_metric = None
-        column_overflow = False
+        overflow_lines = []
         column_advance = 0.0
 
         while True:
@@ -2730,6 +2838,7 @@ class VerticalTextDocumentLayout(SceneTextLayout):
                              and block.position() + char_idx >= self.flow_breaks[self.flow_line])
             out_of_vspace = (
                 force_ruby_wrap or planned_break
+                or line.textStart() in forced_breaks
                 or (
                     not group_ruby
                     and char_bottom + ruby_space_gap + ruby_trailing
@@ -2756,7 +2865,7 @@ class VerticalTextDocumentLayout(SceneTextLayout):
             else:
                 width_list.append((-1.0, 0.0, 0.0))
             if out_of_vspace:
-                column_overflow = True
+                overflow_lines.append(len(blk_line_spaces) - 1)
                 # switch to next line
                 if char_idx == 0 and layout_first_block:
                     self.min_height = doc_margin + tbr_h
@@ -2929,7 +3038,7 @@ class VerticalTextDocumentLayout(SceneTextLayout):
         if (
             not custom_rendering and self.flow_profile is None and 0 < blk_text_len <= 128
             and '\ufffc' not in blk_text
-            and not column_overflow and not text_combine_ranges
+            and not overflow_lines and not text_combine_ranges
             and not ruby_metrics and not tl.preeditAreaText()
             and 0 < tl.lineCount() == len(ypos_list)
             and all(
@@ -2942,7 +3051,7 @@ class VerticalTextDocumentLayout(SceneTextLayout):
         ):
             additional_formats = self._plain_column_formats(tl)
             if additional_formats is None:
-                return
+                return overflow_lines
             self._plain_column_cache[block_no] = _PlainColumnLayout(
                 self._plain_column_key(block, blk_text, additional_formats),
                 tuple(
@@ -2958,3 +3067,4 @@ class VerticalTextDocumentLayout(SceneTextLayout):
                 tuple((position, tuple(record.items()))
                       for position, record in char_records.items()),
             )
+        return overflow_lines
