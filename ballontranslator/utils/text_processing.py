@@ -4,6 +4,7 @@ import os.path as osp
 import os
 import re
 import traceback
+import unicodedata
 
 from ballontranslator.utils.logger import logger as LOGGER
 
@@ -356,3 +357,19 @@ def seg_text(text: str, lang: str) -> Tuple[List, str]:
 
 def is_cjk(lang: str) -> bool:
     return lang in LANGSET_CJK
+
+
+def is_latin_text(text: str) -> bool:
+    """Whether text has letters and all of them are Latin.
+
+    Punctuation-only text is not Latin, so reactions such as ``!?`` are excluded.
+
+    >>> is_latin_text('FRAME BY FRAME 2'), is_latin_text('name@example.com')
+    (True, True)
+    >>> is_latin_text('CRYCHICを救う'), is_latin_text('...!?'), is_latin_text('')
+    (False, False, False)
+    """
+    letters = [char for char in text if char.isalpha()]
+    return bool(letters) and all(
+        'LATIN' in unicodedata.name(char, '') for char in letters
+    )

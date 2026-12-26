@@ -3,6 +3,7 @@ import time
 from typing import Callable, List, Optional, Tuple, Union
 import os.path as osp
 
+import cv2
 import numpy as np
 from packaging.requirements import Requirement
 from qtpy.QtCore import QThread, Signal, QObject, QLocale, QTimer
@@ -16,6 +17,7 @@ from ballontranslator.utils.logger import logger as LOGGER
 from ballontranslator.utils.registry import LazyModuleError, Registry
 from ballontranslator.utils.imgproc_utils import enlarge_window, get_block_mask
 from ballontranslator.utils.io_utils import text_is_empty
+from ballontranslator.utils.text_processing import is_cjk, is_latin_text
 from ballontranslator.modules.translators import MissingTranslatorParams
 from ballontranslator.modules.exceptions import (
     CodexSignInRequiredError,
@@ -157,6 +159,33 @@ def _reset_llm_key_required_dialogs():
         _shown_llm_model_dialog_profiles.clear()
     with _llm_base_url_dialog_lock:
         _shown_llm_base_url_dialog_profiles.clear()
+
+
+def _released_mask_region(
+    mask: np.ndarray,
+    removed: List[TextBlock],
+    remaining: List[TextBlock],
+) -> np.ndarray:
+    """Return the mask pixels that belong only to removed blocks.
+
+    Detectors dilate masks past the block box, so whole connected strokes are
+    released; clearing just the box would leave its outline to be inpainted.
+    """
+    count, labels = cv2.connectedComponents((mask > 0).astype(np.uint8))
+    released_labels = np.zeros(count, dtype=bool)
+    for blk in removed:
+        blk_mask, xyxy = get_block_mask(blk.bounding_rect(), mask, blk.angle)
+        if blk_mask is not None:
+            x1, y1, x2, y2 = xyxy
+            released_labels[labels[y1: y2, x1: x2]] = True
+    released_labels[0] = False
+    released = released_labels[labels]
+    for blk in remaining:
+        blk_mask, xyxy = get_block_mask(blk.bounding_rect(), mask, blk.angle)
+        if blk_mask is not None:
+            x1, y1, x2, y2 = xyxy
+            released[y1: y2, x1: x2] = False
+    return released
 
 
 def _discard_translated_rich_text(blk_list: List[TextBlock]) -> None:
@@ -1263,11 +1292,13 @@ class ImgtransThread(QThread):
                     self.imgtrans_proj.pages[imgname] = blk_list
                     self.ocr_counter += 1
 
-                    if pcfg.restore_ocr_empty:
+                    keep_latin_text = pcfg.keep_latin_text and is_cjk(cfg_module.translate_source)
+                    if pcfg.restore_ocr_empty or keep_latin_text:
                         blk_list_updated = []
                         for blk in blk_list:
                             text = blk.get_text()
-                            if text_is_empty(text):
+                            if (pcfg.restore_ocr_empty and text_is_empty(text)) \
+                                    or (keep_latin_text and is_latin_text(text)):
                                 blk_removed.append(blk)
                             else:
                                 blk_list_updated.append(blk)
@@ -1282,17 +1313,12 @@ class ImgtransThread(QThread):
                                 inpainted = None
                                 if not cfg_module.enable_inpaint:
                                     inpainted = self.imgtrans_proj.load_inpainted_by_imgname(imgname)
-                                for blk in blk_removed:
-                                    xywh = blk.bounding_rect()
-                                    blk_mask, xyxy = get_block_mask(xywh, mask, blk.angle)
-                                    if blk_mask is not None:
-                                        x1, y1, x2, y2 = xyxy
-                                        if inpainted is not None:
-                                            # blk_mask can be a view; restore before clearing it.
-                                            mskpnt = np.where(blk_mask)
-                                            inpainted[y1: y2, x1: x2][mskpnt] = img[y1: y2, x1: x2][mskpnt]
-                                        mask[y1: y2, x1: x2] = 0
-                                        need_save_mask = True
+                                released = _released_mask_region(mask, blk_removed, blk_list)
+                                if released.any():
+                                    if inpainted is not None:
+                                        inpainted[released] = img[released]
+                                    mask[released] = 0
+                                    need_save_mask = True
                                 if inpainted is not None and need_save_mask:
                                     self.imgtrans_proj.save_inpainted(imgname, inpainted)
                                 if need_save_mask:

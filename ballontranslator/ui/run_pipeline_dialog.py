@@ -776,6 +776,19 @@ class RunPipelineDialog(QDialog):
             pcfg,
             'restore_ocr_empty',
         )
+        self.keep_latin_text = self._add_checkbox_setting(
+            section,
+            layout,
+            'RunPipelineKeepLatinText',
+            self.tr('Keep English text as original'),
+            pcfg.keep_latin_text,
+            pcfg,
+            'keep_latin_text',
+        )
+        self.keep_latin_text.setToolTip(self.tr(
+            'Leave text made only of Latin letters, such as titles, URLs, and account names, '
+            'untranslated and unerased. Applies during OCR when the source language is Japanese or Chinese.'
+        ))
         self.font_detection = self._add_checkbox_setting(
             section,
             layout,

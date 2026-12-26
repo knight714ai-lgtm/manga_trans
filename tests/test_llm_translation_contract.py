@@ -158,6 +158,18 @@ class LLMTranslationContractTest(unittest.TestCase):
         )
         self.assertIn('"source": "心"', prompt)
 
+    def test_image_rules_are_sent_only_with_an_attached_image(self) -> None:
+        for summary_enabled in (False, True):
+            with self.subTest(summary_enabled=summary_enabled):
+                plain = translation_system_prompt(
+                    '', 'English', summary_enabled=summary_enabled)
+                attached = translation_system_prompt(
+                    '', 'English', summary_enabled=summary_enabled, image_attached=True)
+
+                self.assertNotIn('misread characters', plain)
+                self.assertIn('misread characters', attached)
+                self.assertIn('only the text of its own ID', attached)
+
     def test_summary_contract_uses_target_language(self) -> None:
         system_prompt = translation_system_prompt(
             '',

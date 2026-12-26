@@ -1,6 +1,7 @@
 import threading
 import unittest
 from types import SimpleNamespace
+from typing import Tuple
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -251,6 +252,80 @@ class ModuleRunErrorTest(unittest.TestCase):
                 project.save_inpainted.assert_called_once()
                 self.assertEqual(project.save_mask.call_args.args[0], 'inside.png')
                 self.assertEqual(project.save_inpainted.call_args.args[0], 'inside.png')
+
+    def _run_ocr_keeping_latin_text(self, source_language: str) -> Tuple[list, np.ndarray]:
+        config = ModuleConfig()
+        for index in range(4):
+            config.set_stage_enabled(index, index == 1)
+        config.translate_source = source_language
+        mask = np.zeros((40, 40), dtype=np.uint8)
+        mask[1:13, 1:21] = 255  # dilated past the title box
+        mask[20:24, 4:8] = 255
+        texts = iter(('FRAME', 'そよ', '!?'))
+
+        def block(x1: int, y1: int, x2: int, y2: int) -> TextBlock:
+            return TextBlock(
+                xyxy=[x1, y1, x2, y2],
+                lines=[[[x1, y1], [x2, y1], [x2, y2], [x1, y2]]],
+            )
+
+        project = ProjImgTrans()
+        project.pages = {'1.png': [
+            block(3, 3, 19, 11), block(3, 19, 9, 25), block(25, 25, 35, 35),
+        ]}
+        project._image_info = {'1.png': {'finish_code': 0}}
+        project.read_img = Mock(return_value=np.zeros((40, 40, 3), dtype=np.uint8))
+        project.load_mask_by_imgname = Mock(return_value=mask)
+        project.load_inpainted_by_imgname = Mock(return_value=None)
+        project.save_mask = Mock()
+        workers = (
+            module_manager.TextDetectThread(), module_manager.OCRThread(),
+            module_manager.TranslateThread(), module_manager.InpaintThread(),
+        )
+        for worker in workers:
+            self.addCleanup(worker.deleteLater)
+        ocr = workers[1].module = OCRBase()
+        thread = module_manager.ImgtransThread(*workers)
+        self.addCleanup(thread.deleteLater)
+
+        def run_ocr(_img: np.ndarray, blocks: list) -> None:
+            for item in blocks:
+                item.text = [next(texts)]
+
+        with patch.object(module_manager, 'cfg_module', config), \
+                patch.object(pcfg, 'module', config), \
+                patch.object(pcfg, 'restore_ocr_empty', False), \
+                patch.object(pcfg, 'keep_latin_text', True), \
+                patch.dict(global_callbacks._REGISTERED_CALLBACKS, clear=True), \
+                patch.object(ocr, 'run_ocr', side_effect=run_ocr), \
+                patch.object(thread, 'start', side_effect=thread.run), \
+                patch.object(module_manager, 'create_error_dialog') as show_error:
+            thread.runImgtransPipeline(project)
+        show_error.assert_not_called()
+        return [item.get_text() for item in project.pages['1.png']], mask
+
+    def test_latin_text_stays_as_artwork_without_mask_outline(self) -> None:
+        texts, mask = self._run_ocr_keeping_latin_text('日本語')
+
+        self.assertEqual(texts, ['そよ', '!?'])
+        self.assertFalse(mask[:15].any())
+        self.assertTrue(mask[20:24, 4:8].all())
+
+    def test_latin_text_is_translated_for_latin_source_languages(self) -> None:
+        texts, mask = self._run_ocr_keeping_latin_text('English')
+
+        self.assertEqual(texts, ['FRAME', 'そよ', '!?'])
+        self.assertTrue(mask[1:13, 1:21].all())
+
+    def test_released_mask_keeps_overlapping_remaining_block(self) -> None:
+        mask = np.full((20, 20), 255, dtype=np.uint8)
+        title = TextBlock(xyxy=[0, 0, 20, 20], lines=[[[0, 0], [20, 0], [20, 20], [0, 20]]])
+        line = TextBlock(xyxy=[5, 5, 15, 10], lines=[[[5, 5], [15, 5], [15, 10], [5, 10]]])
+
+        released = module_manager._released_mask_region(mask, [title], [line])
+
+        self.assertFalse(released[5:10, 5:15].any())
+        self.assertEqual(int(released.sum()), 400 - 50)
 
 
 class FailedTranslationReportingTest(unittest.TestCase):

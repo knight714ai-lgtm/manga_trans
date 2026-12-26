@@ -388,6 +388,11 @@ class LLMTranslator(LLMChatRequester, BaseTranslator):
         model = self._text_model(profile)
         array_response = profile.backend == 'codex' or gpt_model_version(model) is not None
         target_language_name = self._translated_lang(target_language)
+        image_attached = (
+            vision_enabled
+            and project is not None
+            and page_key is not None
+        )
         prompt_spec = TranslationPromptSpec(
             source_language=self._translated_lang(source_language),
             target_language=target_language_name,
@@ -397,17 +402,14 @@ class LLMTranslator(LLMChatRequester, BaseTranslator):
                 history_enabled=history_enabled,
                 summary_enabled=request_summary,
                 array_response=array_response,
+                image_attached=image_attached,
             ),
             summary_enabled=request_summary,
             history_enabled=history_enabled,
             array_response=array_response,
         )
         vision_request = None
-        if (
-            vision_enabled
-            and project is not None
-            and page_key is not None
-        ):
+        if image_attached:
             vision_request = self._vision_request_context(
                 project,
                 str(page_key),

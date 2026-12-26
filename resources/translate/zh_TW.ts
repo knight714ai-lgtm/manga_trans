@@ -6206,6 +6206,16 @@ Then restart Photoshop. Explorer will now open the source file and destination l
     </message>
     <message>
         <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="783"/>
+        <source>Keep English text as original</source>
+        <translation>純英文保留原圖</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="788"/>
+        <source>Leave text made only of Latin letters, such as titles, URLs, and account names, untranslated and unerased. Applies during OCR when the source language is Japanese or Chinese.</source>
+        <translation>只含英文字母的文字（例如標題、網址、帳號）不翻譯也不去字。原文是日文或中文時，在 OCR 階段生效。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="783"/>
         <source>Font Detection</source>
         <translation>字型偵測</translation>
     </message>
