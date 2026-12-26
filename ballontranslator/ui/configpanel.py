@@ -1396,6 +1396,23 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
             backend_row.layout().addStretch()
             self.font_backend_combobox.activated.connect(self.on_font_backend_changed)
 
+        self.result_dir_edit, result_dir_sublock = applicationConfigPanel.addLineEdit(
+            self.tr('Result folder'),
+        )
+        self.result_dir_edit.setReadOnly(True)
+        self.result_dir_edit.setFixedWidth(CONFIG_COMBOBOX_LONG)
+        self.result_dir_edit.setPlaceholderText(self.tr('"result" folder inside each project'))
+        result_dir_sublock.setToolTip(self.tr(
+            'Finished pages are saved here, in one subfolder per project named after its folder.'
+        ))
+        self.result_dir_browse_btn = QPushButton(self.tr('Browse...'), result_dir_sublock)
+        self.result_dir_browse_btn.clicked.connect(self.on_browse_result_dir)
+        self.result_dir_reset_btn = QPushButton(self.tr('Use default'), result_dir_sublock)
+        self.result_dir_reset_btn.clicked.connect(self.on_reset_result_dir)
+        result_dir_layout = result_dir_sublock.layout()
+        result_dir_layout.insertWidget(2, self.result_dir_browse_btn)
+        result_dir_layout.insertWidget(3, self.result_dir_reset_btn)
+
         self.rst_imgformat_combobox, imsave_sublock = applicationConfigPanel.addCombobox(['PNG', 'JPG', 'WEBP', 'JXL'], self.tr('Result image format'))
         self.rst_imgformat_combobox.activated.connect(self.on_rst_imgformat_changed)
         self.rst_imgquality_edit = PercentageLineEdit('100')
@@ -1770,6 +1787,27 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
         pcfg.let_textstyle_indep_flag = self.let_textstyle_indep_checker.isChecked()
         self.reload_textstyle.emit(pcfg.let_textstyle_indep_flag)
 
+    def on_browse_result_dir(self) -> None:
+        path = QFileDialog.getExistingDirectory(
+            self, self.tr('Select Result Folder'), pcfg.result_save_dir,
+        )
+        if path:
+            self._set_result_dir(os.path.normpath(path))
+
+    def on_reset_result_dir(self) -> None:
+        self._set_result_dir('')
+
+    def _set_result_dir(self, path: str) -> None:
+        pcfg.result_save_dir = path
+        self._show_result_dir()
+        self.save_config.emit()
+
+    def _show_result_dir(self) -> None:
+        self.result_dir_edit.setText(pcfg.result_save_dir)
+        self.result_dir_edit.setCursorPosition(0)
+        self.result_dir_edit.setToolTip(pcfg.result_save_dir)
+        self.result_dir_reset_btn.setEnabled(bool(pcfg.result_save_dir))
+
     def on_rst_imgformat_changed(self):
         pcfg.imgsave_ext = '.' + self.rst_imgformat_combobox.currentText().lower()
 
@@ -1985,6 +2023,7 @@ class ConfigPanel(OutsideClickFramelessMixin, FramelessWindow):
         self.auto_tate_chu_yoko_options.setVisible(auto_tcy.enabled)
         self.auto_tate_chu_yoko_apply_btn.setVisible(auto_tcy.enabled)
         self.let_textstyle_indep_checker.setChecked(pcfg.let_textstyle_indep_flag)
+        self._show_result_dir()
         self.rst_imgformat_combobox.setCurrentText(pcfg.imgsave_ext.replace('.', '').upper())
         self.intermediate_imgformat_combobox.setCurrentText(pcfg.intermediate_imgsave_ext.replace('.', '').upper())
         self.rst_imgquality_edit.setText(str(pcfg.imgsave_quality))

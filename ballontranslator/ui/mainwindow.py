@@ -1882,13 +1882,24 @@ class MainWindow(mainwindow_cls):
             hide_tsc = True
             self.st_manager.txtblkShapeControl.hide()
 
-        if not osp.exists(self.imgtrans_proj.result_dir()):
-            os.makedirs(self.imgtrans_proj.result_dir())
-
         # Render the final result image properly
         try:
+            try:
+                result_dir = self.imgtrans_proj.prepare_result_dir()
+            except OSError as error:
+                # A missing drive must not lose a finished page.
+                result_dir = self.imgtrans_proj.local_result_dir()
+                os.makedirs(result_dir, exist_ok=True)
+                create_error_dialog(
+                    error,
+                    self.tr(
+                        'The result folder in Settings cannot be used. '
+                        'Results are saved in the "result" folder of the project instead.'
+                    ),
+                    'ResultDirUnavailable',
+                )
             img = self.canvas.render_result_img()
-            imsave_path = self.imgtrans_proj.get_result_path(self.imgtrans_proj.current_img)
+            imsave_path = self.imgtrans_proj.get_result_path(self.imgtrans_proj.current_img, result_dir)
             self.imsave_thread.saveImg(imsave_path, img, self.imgtrans_proj.current_img, save_params={'ext': pcfg.imgsave_ext, 'quality': pcfg.imgsave_quality}, keep_alpha=self.imgtrans_proj.current_has_alpha())
             if not save_failed:
                 self.canvas.setProjSaveState(False)

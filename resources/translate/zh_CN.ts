@@ -1187,6 +1187,36 @@ Delete：删除选中的锚点。Escape：取消当前拖动。</translation>
         <source>Fit text by measuring it inside the detected text box for non-Koharu detectors too, including vertical text. May shrink text more than the legacy layout.</source>
         <translation>非 Koharu 检测器也按检测到的文本框实际测量来调整文字大小，包括竖排文字。文字可能比旧版排版缩得更小。</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1400"/>
+        <source>Result folder</source>
+        <translation>成品图保存位置</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1404"/>
+        <source>&quot;result&quot; folder inside each project</source>
+        <translation>各项目自己的 result 文件夹</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1405"/>
+        <source>Finished pages are saved here, in one subfolder per project named after its folder.</source>
+        <translation>翻译完成的图片会保存在这里，每个项目各用一个子文件夹，名称与原文件夹相同。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1408"/>
+        <source>Browse...</source>
+        <translation>浏览...</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1410"/>
+        <source>Use default</source>
+        <translation>恢复默认</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1792"/>
+        <source>Select Result Folder</source>
+        <translation>选择成品图保存位置</translation>
+    </message>
 </context>
 <context>
     <name>ConfigRecovery</name>
@@ -3400,6 +3430,11 @@ All existing translation results will be cleared!</source>
 Existing text on this page may be replaced, and this cannot be undone.</source>
         <translation>已启用的步骤：{stages}
 此页现有的文字可能会被取代，且无法撤销。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="1895"/>
+        <source>The result folder in Settings cannot be used. Results are saved in the &quot;result&quot; folder of the project instead.</source>
+        <translation>无法使用设置中的成品图保存位置，已改为保存到项目的 result 文件夹。</translation>
     </message>
 </context>
 <context>

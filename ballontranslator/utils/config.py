@@ -471,6 +471,8 @@ class ProgramConfig(Config):
     imgsave_quality: int = 100
     imgsave_ext: str = '.png'
     intermediate_imgsave_ext: str = '.png'
+    # Empty keeps results in each project's own result folder.
+    result_save_dir: str = ''
     show_text_style_preset: bool = True
     expand_tstyle_panel: bool = True
     show_text_effect_panel: bool = True
@@ -513,6 +515,10 @@ class ProgramConfig(Config):
                 'Discard invalid quick_insert_characters config: expected a string.'
             )
             config_dict.pop('quick_insert_characters')
+
+        if not isinstance(config_dict.get('result_save_dir', ''), str):
+            LOGGER.warning('Discard invalid result_save_dir config: expected a string.')
+            config_dict.pop('result_save_dir')
 
         if 'excluded_fonts' in config_dict:
             excluded_fonts = config_dict['excluded_fonts']

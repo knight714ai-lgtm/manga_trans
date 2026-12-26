@@ -187,6 +187,7 @@ OCR & Translate Selected Area
 * Right-click a page in the page list to re-run only that page.
 * Disable or enable any automatic modules via titlebar->run, run with all modules disabled will re-letter and re-render all text according to corresponding settings.  
 * Set parameters of automatic modules in the config panel.  
+* Settings -> Application -> Result folder collects finished pages in one place, with one subfolder per project named after its folder. A number is added when another project already uses that name.
 * ```Ctrl++```/```Ctrl+-``` (Also ```Ctrl+Shift+=```) to resize image.
 * ```Ctrl+G```/```Ctrl+F``` to search globally/in current page.
 * On the text canvas, `1`-`9` apply the first nine text styles in displayed order to selected text blocks; `0` uses the tenth.

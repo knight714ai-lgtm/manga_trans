@@ -823,6 +823,27 @@ class CanvasSaveStateTests(unittest.TestCase):
     def test_render_with_all_modules_disabled_preserves_manual_edits(self) -> None:
         self._check_render_preserves_manual_edits('01.png', render_only=False)
 
+    def test_unusable_result_folder_falls_back_to_the_project(self) -> None:
+        writer = self._setup_render_pipeline()
+        with tempfile.TemporaryDirectory() as root:
+            blocked = os.path.join(root, 'file')
+            open(blocked, 'w').close()
+            for shared_dir, expected, warned in (
+                (root, os.path.join(root, os.path.basename(self.directory.name)), False),
+                (blocked, self.project.local_result_dir(), True),
+            ):
+                with self.subTest(shared_dir=shared_dir), \
+                        patch.object(C.pcfg, 'result_save_dir', shared_dir), \
+                        patch('ballontranslator.ui.mainwindow.create_error_dialog') as error:
+                    self.assertTrue(self.host.saveCurrentPage())
+                    self.assertTrue(writer.wait(5000))
+                    self.assertEqual(error.called, warned)
+                    path = self.project.get_result_path('01.png', expected)
+                    self.assertIsNotNone(imread(path))
+                    self.assertEqual(
+                        os.path.exists(self.project.local_result_dir()), warned,
+                    )
+
     def test_render_aborts_on_save_failure_and_can_retry(self) -> None:
         writer = self._setup_render_pipeline()
         self.canvas.updateCanvas()

@@ -1175,6 +1175,36 @@ Delete：刪除選取的錨點。Escape：取消目前拖曳。</translation>
         <source>Fit text by measuring it inside the detected text box for non-Koharu detectors too, including vertical text. May shrink text more than the legacy layout.</source>
         <translation>非 Koharu 偵測器也依偵測到的文字框實際測量來調整文字大小，包括直排文字。文字可能比舊版排版縮得更小。</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1400"/>
+        <source>Result folder</source>
+        <translation>成品圖存放位置</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1404"/>
+        <source>&quot;result&quot; folder inside each project</source>
+        <translation>各專案自己的 result 資料夾</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1405"/>
+        <source>Finished pages are saved here, in one subfolder per project named after its folder.</source>
+        <translation>翻譯完成的圖片會存到這裡，每部漫畫各有一個子資料夾，名稱與原本的資料夾相同。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1408"/>
+        <source>Browse...</source>
+        <translation>瀏覽...</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1410"/>
+        <source>Use default</source>
+        <translation>恢復預設</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/configpanel.py" line="1792"/>
+        <source>Select Result Folder</source>
+        <translation>選擇成品圖存放位置</translation>
+    </message>
 </context>
 <context>
     <name>ConfigRecovery</name>
@@ -3401,6 +3431,11 @@ Existing text on this page may be replaced, and this cannot be undone.</source>
         <translation>區域合併完成
 成功: {success}/{total}
 失敗: {failed}/{total}</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="1895"/>
+        <source>The result folder in Settings cannot be used. Results are saved in the &quot;result&quot; folder of the project instead.</source>
+        <translation>無法使用設定中的成品圖存放位置，已改存到專案的 result 資料夾。</translation>
     </message>
 </context>
 <context>

@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import io
+import itertools
 import os, json, shutil, re, docx, docx2txt, piexif, cv2
 import tempfile
 import warnings
@@ -46,6 +47,8 @@ class ImgnameNotInProjectException(Exception):
     pass
 
 
+# Names the manga folder that owns a subfolder of the shared result location.
+RESULT_SOURCE_MARKER = '.ballontrans_source'
 RASTER_ASSET_MAX_SOURCE_BYTES = 32 * 1024 * 1024
 # Small effect stacks commonly reuse several Image/Texture assets. The byte
 # budget remains the authoritative memory bound; this count only prevents a
@@ -221,8 +224,55 @@ class ProjImgTrans:
     def inpainted_dir(self):
         return osp.join(self.directory, 'inpainted')
 
-    def result_dir(self):
+    def local_result_dir(self) -> str:
         return osp.join(self.directory, 'result')
+
+    def result_dir(self) -> str:
+        """Return where finished pages go, without creating anything.
+
+        A shared location gets one subfolder per manga, named after its folder.
+        Another manga with that name, or any folder with unrelated files (even
+        the originals), is never reused; a number is appended instead.
+
+        >>> project = ProjImgTrans()
+        >>> project.directory = 'manga'
+        >>> osp.basename(project.result_dir())
+        'result'
+        """
+        if not pcfg.result_save_dir:
+            return self.local_result_dir()
+        name = osp.basename(osp.abspath(self.directory)) or 'result'
+        for number in itertools.count(1):
+            candidate = osp.join(
+                pcfg.result_save_dir, name if number == 1 else f'{name} ({number})'
+            )
+            if self._can_use_result_dir(candidate):
+                return candidate
+
+    def _can_use_result_dir(self, path: str) -> bool:
+        try:
+            with open(osp.join(path, RESULT_SOURCE_MARKER), encoding='utf8') as f:
+                owner = f.read()
+        except (FileNotFoundError, NotADirectoryError):
+            return not osp.lexists(path) or (osp.isdir(path) and not os.listdir(path))
+        except UnicodeDecodeError:
+            return False
+        return osp.normcase(owner) == osp.normcase(osp.abspath(self.directory))
+
+    def prepare_result_dir(self) -> str:
+        """Create the result folder and record which manga owns it.
+
+        >>> callable(ProjImgTrans.prepare_result_dir)
+        True
+        """
+        path = self.result_dir()
+        os.makedirs(path, exist_ok=True)
+        if pcfg.result_save_dir:
+            marker = osp.join(path, RESULT_SOURCE_MARKER)
+            if not osp.exists(marker):
+                with open(marker, 'w', encoding='utf8') as f:
+                    f.write(osp.abspath(self.directory))
+        return path
 
     def assets_dir(self) -> str:
         """Return the project-owned directory for reusable immutable assets."""
@@ -1152,14 +1202,14 @@ class ProjImgTrans:
                 inpainted = np.array(inpainted)
         return inpainted
 
-    def get_result_path(self, imgname: str) -> str:
+    def get_result_path(self, imgname: str, result_dir: Optional[str] = None) -> str:
         ext = '.png'
         if pcfg is not None:
             if pcfg.imgsave_ext not in {'.jpg', '.png', '.webp', '.jxl'}:
                 LOGGER.warning('invalid image saving ext in config.json')
             else:
                 ext = pcfg.imgsave_ext
-        return osp.join(self.result_dir(), osp.splitext(imgname)[0]+ext)
+        return osp.join(result_dir or self.result_dir(), osp.splitext(imgname)[0]+ext)
         
     def backup(self) -> None:
         """Copy the saved project next to itself before a destructive operation."""
