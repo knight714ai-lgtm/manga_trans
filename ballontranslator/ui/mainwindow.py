@@ -338,6 +338,7 @@ class MainWindow(mainwindow_cls):
             self.canvas.push_text_command
         )
         self.canvas.gv.hide_canvas.connect(self.onHideCanvas)
+        self.canvas.gv.page_turn_requested.connect(self.on_canvas_page_turn)
         self.canvas.proj_savestate_changed.connect(self.on_savestate_changed)
         self.canvas.textstack_changed.connect(self.on_textstack_changed)
         self.canvas.run_blktrans.connect(self.on_run_blktrans)
@@ -1085,6 +1086,7 @@ class MainWindow(mainwindow_cls):
             self.llmContextEditor.set_page(item.text())
             self.canvas.clear_undostack(update_saved_step=True)
             self.canvas.updateCanvas()
+            self.canvas.fit_page_height()
             self.st_manager.populateSceneTextitems()
             page_number = self.imgtrans_proj.pagename2idx(item.text()) + 1
             self.titleBar.setTitleContent(
@@ -1215,12 +1217,19 @@ class MainWindow(mainwindow_cls):
             else:
                 self._turn_page(-1)
 
-    def _turn_page(self, step: int) -> None:
+    def on_canvas_page_turn(self, step: int) -> None:
+        # Typing in the canvas must not be interrupted by a stray wheel step.
+        if self.canvas.editing_textblkitem is None:
+            self._turn_page(step, wrap=False)
+
+    def _turn_page(self, step: int, wrap: bool = True) -> None:
         index = self.pageList.currentIndex()
         if not index.isValid():
             return
         page_count = self.pageList.count()
         row = index.row() + step
+        if not wrap and not 0 <= row < page_count:
+            return
         self.pageList.setCurrentRow(row % page_count)
         if page_count > 1 and not 0 <= row < page_count:
             message = (

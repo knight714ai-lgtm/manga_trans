@@ -6933,6 +6933,26 @@ Then restart Photoshop. Explorer will now open the source file and destination l
         <source>Selected text boxes</source>
         <translation>選取文字框後</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="136"/>
+        <source>Mouse wheel</source>
+        <translation>滾輪</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="137"/>
+        <source>Previous or next page, or scroll when zoomed in</source>
+        <translation>上一頁或下一頁；放大後則捲動畫面</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="139"/>
+        <source>Mouse side buttons</source>
+        <translation>滑鼠側鍵</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/shortcut_dialog.py" line="139"/>
+        <source>Previous or next page</source>
+        <translation>上一頁或下一頁</translation>
+    </message>
 </context>
 <context>
     <name>SpellCheckManager</name>

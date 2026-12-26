@@ -132,6 +132,11 @@ class ShortcutDialog(OutsideClickFramelessMixin, QDialog):
                 self.tr('Zoom in or out'),
             ),
             (self.tr('Ctrl+Mouse wheel'), self.tr('Zoom in or out')),
+            (
+                self.tr('Mouse wheel'),
+                self.tr('Previous or next page, or scroll when zoomed in'),
+            ),
+            (self.tr('Mouse side buttons'), self.tr('Previous or next page')),
             (self.tr('Middle-button drag'), self.tr('Move the view')),
         ]
         drawing = [
