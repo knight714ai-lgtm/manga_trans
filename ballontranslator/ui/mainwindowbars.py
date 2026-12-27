@@ -1,9 +1,10 @@
 import os.path as osp
-from typing import List, Union
+from typing import List, Tuple, Union
 
 from qtpy.QtWidgets import (
     QCheckBox,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -13,6 +14,7 @@ from qtpy.QtWidgets import (
     QSpacerItem,
     QToolButton,
     QVBoxLayout,
+    QWidget,
 )
 from qtpy.QtCore import QEvent, QPoint, QSize, Qt, QUrl, Signal
 from qtpy.QtGui import (
@@ -21,11 +23,13 @@ from qtpy.QtGui import (
     QIcon,
     QKeySequence,
     QMouseEvent,
+    QResizeEvent,
 )
 
 from .custom_widget import Widget, PaintQSlider
 from .module_tool_button import ModuleSelectionWidget
 from .misc import themed_icon_path
+from .themed_icon_button import ThemedIconButton
 from .llm_modality import (
     LLM_MODALITY_IMAGE,
     LLM_MODALITY_TEXT,
@@ -35,7 +39,6 @@ from .llm_modality import (
 from ballontranslator.utils.shared import (
     BOTTOMBAR_HEIGHT,
     LEFTBAR_WIDTH,
-    LEFTBTN_WIDTH,
     TITLEBAR_HEIGHT,
     WINDOW_BORDER_WIDTH,
 )
@@ -47,12 +50,40 @@ if shared.FLAG_QT6:
 else:
     from qtpy.QtWidgets import QAction
 
-class ShowPageListChecker(QCheckBox):
-    ...
+class NavButton(ThemedIconButton):
+    """Icon-over-label button of the left bar."""
+
+    ICON_SIZE = 22
+    BUTTON_STYLE = Qt.ToolButtonStyle.ToolButtonTextUnderIcon
 
 
-class OpenBtn(QToolButton):
-    ...
+class ZoomControl(QFrame):
+    """Show the page scale and offer the common ways to change it."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName('ZoomControl')
+        self.zoom_out_button = ThemedIconButton('zoom_out', self.tr('Zoom out'), self)
+        self.zoom_in_button = ThemedIconButton('zoom_in', self.tr('Zoom in'), self)
+        self.scale_button = QToolButton(self)
+        self.scale_button.setObjectName('ZoomScaleButton')
+        self.scale_button.setToolTip(self.tr('Page zoom'))
+        self.scale_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        menu = QMenu(self.scale_button)
+        self.fit_height_action = menu.addAction(self.tr('Fit height'))
+        self.fit_width_action = menu.addAction(self.tr('Fit width'))
+        self.actual_size_action = menu.addAction(self.tr('Actual size (100%)'))
+        self.scale_button.setMenu(menu)
+        self.scale_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        for button in (self.zoom_out_button, self.scale_button, self.zoom_in_button):
+            layout.addWidget(button)
+        self.set_scale(1.0)
+
+    def set_scale(self, scale: float) -> None:
+        self.scale_button.setText(f'{scale * 100:.0f}%')
 
 
 class StatusButton(QPushButton):
@@ -62,30 +93,6 @@ class StatusButton(QPushButton):
 class TitleBarToolBtn(QToolButton):
     pass
 
-
-class StateChecker(QCheckBox):
-    checked = Signal(str)
-    unchecked = Signal(str)
-    def __init__(self, checker_type: str, uncheckable: bool = False, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
-        self.checker_type = checker_type
-        self.uncheckable = uncheckable
-
-    def mousePressEvent(self, event: QMouseEvent) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            if not self.isChecked():
-                self.setChecked(True)
-            elif self.uncheckable:
-                self.setChecked(False)
-                
-    def setChecked(self, check: bool) -> None:
-        check_state = self.isChecked()
-        super().setChecked(check)
-        if check_state != check:
-            if check:
-                self.checked.emit(self.checker_type)
-            else:
-                self.unchecked.emit(self.checker_type)
 
 class LeftBar(Widget):
     recent_proj_list = []
@@ -99,22 +106,19 @@ class LeftBar(Widget):
         super().__init__(mainwindow, *args, **kwargs)
         self.mainwindow: QMainWindow = mainwindow
 
-        padding = (LEFTBAR_WIDTH - LEFTBTN_WIDTH) // 2
         self.setFixedWidth(LEFTBAR_WIDTH)
-        self.showPageListLabel = ShowPageListChecker()
-        self.showPageListLabel.setObjectName('ShowPageListChecker')
+        self.showPageListLabel = NavButton('nav_pages', self.tr('Pages'), self)
+        self.showPageListLabel.setCheckable(True)
         self.showPageListLabel.setToolTip(
             self.tr('Page List and Context')
         )
 
-        self.globalSearchChecker = QCheckBox()
-        self.globalSearchChecker.setObjectName('GlobalSearchChecker')
+        self.globalSearchChecker = NavButton('nav_search', self.tr('Search'), self)
+        self.globalSearchChecker.setCheckable(True)
         self.globalSearchChecker.setToolTip(self.tr('Global Search (Ctrl+G)'))
 
-        self.configChecker = StateChecker('config', uncheckable=True)
-        self.configChecker.setObjectName('ConfigChecker')
-        self.configChecker.checked.connect(self.configCheckerChanged)
-        self.configChecker.unchecked.connect(self.configCheckerChanged)
+        self.configBtn = NavButton('nav_settings', self.tr('Settings'), self)
+        self.configBtn.clicked.connect(self.configChecked)
 
         actionOpenFolder = QAction(self.tr("Open Folder ..."), self)
         actionOpenFolder.triggered.connect(self.onOpenFolder)
@@ -126,6 +130,9 @@ class LeftBar(Widget):
         actionSaveProj = QAction(self.tr("Save Project"), self)
         self.save_proj = actionSaveProj.triggered
         actionSaveProj.setShortcut(QKeySequence.StandardKey.Save)
+
+        actionOpenResultDir = QAction(self.tr("Open result folder"), self)
+        self.open_result_dir = actionOpenResultDir.triggered
 
         actionExportAsDoc = QAction(self.tr("Export as Doc"), self)
         self.export_doc = actionExportAsDoc.triggered
@@ -145,8 +152,7 @@ class LeftBar(Widget):
         actionImportTranslationTxt = QAction(self.tr("Import translation from TXT/markdown"), self)
         self.import_trans_txt = actionImportTranslationTxt.triggered
 
-        self.openBtn = OpenBtn()
-        self.openBtn.setFixedSize(LEFTBTN_WIDTH, LEFTBTN_WIDTH)
+        self.openBtn = NavButton('nav_open', self.tr('Open'), self)
 
         openMenu = QMenu(self.openBtn)
         # Keep submenu ownership aligned with the visual popup chain for Wayland.
@@ -156,6 +162,7 @@ class LeftBar(Widget):
         openMenu.addSeparator()
         openMenu.addActions([
             actionSaveProj,
+            actionOpenResultDir,
             actionExportAsDoc,
             actionImportFromDoc,
             actionExportSrcTxt,
@@ -167,13 +174,9 @@ class LeftBar(Widget):
         self.openBtn.setMenu(openMenu)
         self.openBtn.setPopupMode(QToolButton.InstantPopup)
     
-        self.runImgtransBtn = QToolButton(self)
+        self.runImgtransBtn = NavButton('nav_run', self.tr('Run'), self)
         self.runImgtransBtn.setObjectName('LeftBarRunButton')
-        self.runImgtransBtn.setIcon(QIcon(themed_icon_path('run.svg')))
-        self.runImgtransBtn.setIconSize(QSize(LEFTBTN_WIDTH + 3, LEFTBTN_WIDTH + 3))
-        self.runImgtransBtn.setFixedSize(LEFTBTN_WIDTH + 4, LEFTBTN_WIDTH + 4)
         self.runImgtransBtn.setToolTip('{} (F5)'.format(self.tr('Run')))
-        self.runImgtransBtn.setAccessibleName(self.tr('Run'))
         self.runImgtransBtn.setShortcut(QKeySequence('F5'))
         self.runImgtransBtn.clicked.connect(self.run_imgtrans_clicked.emit)
         
@@ -182,11 +185,10 @@ class LeftBar(Widget):
         vlayout.addWidget(self.showPageListLabel)
         vlayout.addWidget(self.globalSearchChecker)
         vlayout.addItem(QSpacerItem(0, 0, QSizePolicy.Minimum, QSizePolicy.Expanding))
-        vlayout.addWidget(self.configChecker)
+        vlayout.addWidget(self.configBtn)
         vlayout.addWidget(self.runImgtransBtn)
-        vlayout.setContentsMargins(padding, LEFTBTN_WIDTH // 2, padding, LEFTBTN_WIDTH // 2)
-        vlayout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        vlayout.setSpacing(LEFTBTN_WIDTH * 3 // 4)
+        vlayout.setContentsMargins(6, 8, 6, 8)
+        vlayout.setSpacing(4)
         self.setGeometry(0, 0, 300, 500)
         self.setMouseTracking(True)
 
@@ -252,7 +254,14 @@ class LeftBar(Widget):
         else:
             self.recent_proj_list.remove(path)
             self.recentMenu.removeAction(self.sender())
-        
+
+    def open_recent(self, path: str) -> None:
+        """Open a listed project, or drop it from the list once it is gone."""
+        for action in self.recentMenu.actions():
+            if action.text() == path:
+                action.trigger()
+                return
+
     def onOpenFolder(self) -> None:
         
         d = None
@@ -276,13 +285,6 @@ class LeftBar(Widget):
         if osp.exists(json_path):
             self.open_json_proj.emit(json_path)
 
-    def configCheckerChanged(self, _checker_type: str) -> None:
-        if self.configChecker.isChecked():
-            self.configChecked.emit()
-            self.configChecker.blockSignals(True)
-            self.configChecker.setChecked(False)
-            self.configChecker.blockSignals(False)
-                
 
 class TitleBar(Widget):
 
@@ -475,13 +477,18 @@ class TitleBar(Widget):
 
         self.iconLabel = QLabel(self)
         if not shared.ON_MACOS:
-            self.iconLabel.setFixedWidth(LEFTBAR_WIDTH - 12)
+            self.iconLabel.setFixedWidth(12)
         else:
             self.iconLabel.setFixedWidth(LEFTBAR_WIDTH + 8)
 
         self.titleLabel = QLabel('BallonTranslator')
         self.titleLabel.setObjectName('TitleLabel')
         self.titleLabel.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.prevPageButton = ThemedIconButton('page_prev', self.tr('Previous Page') + ' (A)', self)
+        self.nextPageButton = ThemedIconButton('page_next', self.tr('Next Page') + ' (D)', self)
+        for button in (self.prevPageButton, self.nextPageButton):
+            button.setObjectName('TitleBarPageButton')
+            button.hide()
         
         hlayout = QHBoxLayout(self)
         hlayout.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -492,7 +499,9 @@ class TitleBar(Widget):
         hlayout.addWidget(self.toolsToolBtn)
         hlayout.addWidget(self.sponsorToolBtn)
         hlayout.addStretch()
+        hlayout.addWidget(self.prevPageButton)
         hlayout.addWidget(self.titleLabel)
+        hlayout.addWidget(self.nextPageButton)
         hlayout.addStretch()
         hlayout.setContentsMargins(0, 0, 0, 0)
 
@@ -503,7 +512,7 @@ class TitleBar(Widget):
             self.maxBtn = QCheckBox()
             self.maxBtn.setObjectName('maxBtn')
             self.maxBtn.clicked.connect(self.onMaxBtnClicked)
-            self.maxBtn.setFixedSize(48, 27)
+            self.maxBtn.setFixedSize(48, TITLEBAR_HEIGHT - 1)
             self.closeBtn = QPushButton()
             self.closeBtn.setObjectName('closeBtn')
             self.closeBtn.clicked.connect(self.closebtn_clicked)
@@ -601,7 +610,7 @@ class TitleBar(Widget):
             self.page_position = page_position
         if view_state is not None:
             self.view_state = view_state
-        title = self.proj_name + ' - ' + self.page_name
+        title = ' - '.join(filter(None, (self.proj_name, self.page_name)))
         if self.page_position != '':
             title += f' ({self.page_position})'
         if self.view_state != '':
@@ -637,26 +646,35 @@ class BottomBar(Widget):
             'bottombar_translate_activate.svg',
             LLM_MODALITY_TEXT,
         )
+        self.module_selectors = (
+            self.textdet_selector,
+            self.ocr_selector,
+            self.inpaint_selector,
+            self.trans_selector,
+        )
+        for selector, caption in zip(self.module_selectors, (
+            self.tr('Detect'), self.tr('Read'), self.tr('Erase'), self.tr('Translate'),
+        )):
+            selector.caption_label.setText(caption)
+        self.zoom_control = ZoomControl(self)
 
         self.hlayout = QHBoxLayout(self)
-        self.paintChecker = QCheckBox()
+        self.paintChecker = QCheckBox(self.tr('Draw'))
         self.paintChecker.setObjectName('PaintChecker')
         self.paintChecker.setToolTip(self.tr('Enable/disable paint mode'))
         self.paintChecker.clicked.connect(self.onPaintCheckerPressed)
-        self.texteditChecker = QCheckBox()
+        self.texteditChecker = QCheckBox(self.tr('Text'))
         self.texteditChecker.setObjectName('TexteditChecker')
         self.texteditChecker.setToolTip(self.tr('Enable/disable text edit mode'))
         self.texteditChecker.clicked.connect(self.onTextEditCheckerPressed)
-        self.textblockChecker = QCheckBox()
+        self.textblockChecker = QCheckBox(self.tr('Edit boxes'))
         self.textblockChecker.setObjectName('TextblockChecker')
         self.textblockChecker.clicked.connect(self.onTextblockCheckerClicked)
         
-        self.originalSlider = PaintQSlider(self.tr("Original image opacity"), Qt.Orientation.Horizontal, self)
-        self.originalSlider.setFixedWidth(150)
+        self.originalSlider = PaintQSlider(None, Qt.Orientation.Horizontal, self)
         self.originalSlider.setRange(0, 100)
 
-        self.editingLayerSlider = PaintQSlider(self.tr("Editing layer opacity"), Qt.Orientation.Horizontal, self)
-        self.editingLayerSlider.setFixedWidth(150)
+        self.editingLayerSlider = PaintQSlider(None, Qt.Orientation.Horizontal, self)
         self.editingLayerSlider.setValue(100)
         self.editingLayerSlider.setRange(0, 100)
         
@@ -668,13 +686,73 @@ class BottomBar(Widget):
         # self.hlayout.addWidget(self.transTranspageBtn)
         # self.hlayout.addWidget(self.inpainterStatBtn)
         self.hlayout.addSpacerItem(QSpacerItem(0, 0, QSizePolicy.Expanding, QSizePolicy.Minimum))
-        self.hlayout.addWidget(self.editingLayerSlider)
-        self.hlayout.addWidget(self.originalSlider)
-        self.hlayout.addWidget(self.paintChecker)
-        self.hlayout.addWidget(self.texteditChecker)
+        self.hlayout.addWidget(self.zoom_control)
+        self.hlayout.addSpacing(8)
+        self.slider_labels = []
+        for text, tooltip, slider in (
+            (self.tr('Editing layer'), self.tr("Editing layer opacity"), self.editingLayerSlider),
+            (self.tr('Original'), self.tr("Original image opacity"), self.originalSlider),
+        ):
+            label = QLabel(text, self)
+            label.setObjectName('BottomBarCaption')
+            label.setToolTip(tooltip)
+            slider.setToolTip(tooltip)
+            slider.setMinimumWidth(56)
+            slider.setMaximumWidth(116)
+            self.slider_labels.append(label)
+            self.hlayout.addWidget(label)
+            self.hlayout.addWidget(slider, 1)
+        mode_switch = QFrame(self)
+        mode_switch.setObjectName('ModeSwitch')
+        mode_layout = QHBoxLayout(mode_switch)
+        mode_layout.setContentsMargins(2, 2, 2, 2)
+        mode_layout.setSpacing(2)
+        mode_layout.addWidget(self.paintChecker)
+        mode_layout.addWidget(self.texteditChecker)
         self.hlayout.addWidget(self.textblockChecker)
-        self.hlayout.setContentsMargins(60, 0, 10, WINDOW_BORDER_WIDTH)
+        self.hlayout.addWidget(mode_switch)
+        self.hlayout.setSpacing(6)
+        self.hlayout.setContentsMargins(8, WINDOW_BORDER_WIDTH, 10, WINDOW_BORDER_WIDTH)
 
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        self._fit_optional_parts()
+        super().resizeEvent(event)
+
+    def event(self, event: QEvent) -> bool:
+        # A longer module name or a newly shown module changes the free space.
+        if event.type() == QEvent.Type.LayoutRequest:
+            self._fit_optional_parts()
+        return super().event(event)
+
+    def _optional_parts(self) -> List[Tuple[List[QWidget], int]]:
+        """Return the parts a narrow bar can lose, most useful first, with widths."""
+        captions = [
+            selector.caption_label
+            for selector in self.module_selectors
+            if not selector.isHidden()
+        ]
+        spacing = self.hlayout.spacing()
+        return [
+            (group, sum(part.sizeHint().width() + spacing for part in group))
+            for group in ([self.zoom_control], self.slider_labels, captions)
+        ]
+
+    def minimumSizeHint(self) -> QSize:
+        # Optional parts must not keep the window from getting narrower.
+        size = super().minimumSizeHint()
+        for group, width in self._optional_parts():
+            if group and not group[0].isHidden():
+                size.setWidth(size.width() - width)
+        return size
+
+    def _fit_optional_parts(self) -> None:
+        free = self.width() - self.minimumSizeHint().width()
+        for group, width in self._optional_parts():
+            visible = width <= free
+            if visible:
+                free -= width
+            for part in group:
+                part.setVisible(visible)
 
     def onPaintCheckerPressed(self):
         checked = self.paintChecker.isChecked()

@@ -30,7 +30,7 @@ try:
 except ImportError:
     from qtpy.QtWidgets import QAction
 
-from .custom_widget import ParamComboBox, NoBorderPushBtn, ScrollBar
+from .custom_widget import ParamComboBox, NoBorderPushBtn, ScrollBar, themeColor
 from .icon_rendering import render_svg_pixmap
 from .llm_modality import (
     LLM_MODALITY_IMAGE_COLOR,
@@ -38,7 +38,7 @@ from .llm_modality import (
     LLM_MODALITY_VISION_COLOR,
     modality_badge_qcolor,
 )
-from .misc import themed_icon_path
+from .misc import set_themed_icon, themed_icon_path
 from .module_parse_widgets import ParamWidget, SecretParamWidget
 from ballontranslator.utils.shared import CONFIG_CONTENT_MAX_WIDTH, CONFIG_CONTROL_WIDTH, LLM_PROFILE_EDITOR_WIDTH_SCALE, size2width
 from ballontranslator.utils.config import pcfg
@@ -446,7 +446,7 @@ class ProfileCardWidget(QGroupBox):
 
         self.delete_btn = QToolButton(self)
         self.delete_btn.setObjectName('LLMProfileDeleteButton')
-        self.delete_btn.setIcon(QIcon(themed_icon_path('titlebar_close.svg')))
+        set_themed_icon(self.delete_btn, 'titlebar_close.svg')
         self.delete_btn.setToolTip(self.tr('Delete'))
         self.delete_btn.clicked.connect(self.requestDelete)
         self.delete_btn.setFixedSize(18, 18)
@@ -507,13 +507,13 @@ class ProfileCardWidget(QGroupBox):
         model_tooltip = self.tr('Text translation model used by LLMTranslator.')
         self.add_model_btn = QToolButton(self)
         self.add_model_btn.setObjectName('LLMProfileModelAddButton')
-        self.add_model_btn.setIcon(QIcon(themed_icon_path('add.svg')))
+        set_themed_icon(self.add_model_btn, 'add.svg')
         self.add_model_btn.setToolTip(self.tr('Add model'))
         self.add_model_btn.setFixedSize(16, 16)
         self.add_model_btn.clicked.connect(self.startModelEdit)
         self.remove_model_btn = QToolButton(self)
         self.remove_model_btn.setObjectName('LLMProfileModelRemoveButton')
-        self.remove_model_btn.setIcon(QIcon(themed_icon_path('titlebar_min.svg')))
+        set_themed_icon(self.remove_model_btn, 'titlebar_min.svg')
         self.remove_model_btn.setToolTip(self.tr('Delete current model'))
         self.remove_model_btn.setFixedSize(16, 16)
         self.remove_model_btn.clicked.connect(self.deleteCurrentModel)
@@ -551,13 +551,13 @@ class ProfileCardWidget(QGroupBox):
         vision_model_tooltip = self.tr('Model used by LLMOCR for image OCR.')
         self.add_vision_model_btn = QToolButton(self)
         self.add_vision_model_btn.setObjectName('LLMProfileModelAddButton')
-        self.add_vision_model_btn.setIcon(QIcon(themed_icon_path('add.svg')))
+        set_themed_icon(self.add_vision_model_btn, 'add.svg')
         self.add_vision_model_btn.setToolTip(self.tr('Add vision model'))
         self.add_vision_model_btn.setFixedSize(16, 16)
         self.add_vision_model_btn.clicked.connect(self.startVisionModelEdit)
         self.remove_vision_model_btn = QToolButton(self)
         self.remove_vision_model_btn.setObjectName('LLMProfileModelRemoveButton')
-        self.remove_vision_model_btn.setIcon(QIcon(themed_icon_path('titlebar_min.svg')))
+        set_themed_icon(self.remove_vision_model_btn, 'titlebar_min.svg')
         self.remove_vision_model_btn.setToolTip(self.tr('Delete current vision model'))
         self.remove_vision_model_btn.setFixedSize(16, 16)
         self.remove_vision_model_btn.clicked.connect(self.deleteCurrentVisionModel)
@@ -603,13 +603,13 @@ class ProfileCardWidget(QGroupBox):
         image_model_tooltip = self.tr('Model used by LLMInpaint for image cleanup.')
         self.add_image_model_btn = QToolButton(self)
         self.add_image_model_btn.setObjectName('LLMProfileModelAddButton')
-        self.add_image_model_btn.setIcon(QIcon(themed_icon_path('add.svg')))
+        set_themed_icon(self.add_image_model_btn, 'add.svg')
         self.add_image_model_btn.setToolTip(self.tr('Add image model'))
         self.add_image_model_btn.setFixedSize(16, 16)
         self.add_image_model_btn.clicked.connect(self.startImageModelEdit)
         self.remove_image_model_btn = QToolButton(self)
         self.remove_image_model_btn.setObjectName('LLMProfileModelRemoveButton')
-        self.remove_image_model_btn.setIcon(QIcon(themed_icon_path('titlebar_min.svg')))
+        set_themed_icon(self.remove_image_model_btn, 'titlebar_min.svg')
         self.remove_image_model_btn.setToolTip(self.tr('Delete current image model and all its reasoning combinations'))
         self.remove_image_model_btn.setFixedSize(16, 16)
         self.remove_image_model_btn.clicked.connect(self.deleteCurrentImageModel)
@@ -970,7 +970,7 @@ class ProfileCardWidget(QGroupBox):
             self.title_label.setTextFormat(Qt.TextFormat.RichText)
             self.title_label.setText(
                 f'<a href="{escape(self.profile.title_url, quote=True)}" '
-                f'style="color: rgb(30, 147, 229); text-decoration: underline;">'
+                f'style="color: {themeColor().name()}; text-decoration: underline;">'
                 f'{escape(self.profile.name)}</a>'
             )
             self.title_label.setToolTip(

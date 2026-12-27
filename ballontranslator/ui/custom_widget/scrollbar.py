@@ -120,7 +120,7 @@ class ScrollBarHandle(QWidget):
         if self.hover_style:
             c = QColor(82, 90, 104, 230) if isDarkTheme() else QColor(0, 0, 0, 50)
         else:
-            c = QColor(0, 0, 0, 90)
+            c = QColor(214, 218, 227, 80) if isDarkTheme() else QColor(0, 0, 0, 70)
         painter.setBrush(c)
         painter.drawRoundedRect(self.rect(), r, r)
 

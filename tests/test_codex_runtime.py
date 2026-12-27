@@ -220,7 +220,7 @@ class CodexRuntimeTest(unittest.TestCase):
 
     def test_headless_stop_finishes_pending_saves_and_exits_without_next_directory(self) -> None:
         window = SimpleNamespace(
-            backup_blkstyles=[], module_manager=SimpleNamespace(
+            _render_only=False, backup_blkstyles=[], module_manager=SimpleNamespace(
                 imgtrans_thread=SimpleNamespace(isStopRequested=lambda: True),
             ),
             imsave_thread=SimpleNamespace(wait=Mock()),

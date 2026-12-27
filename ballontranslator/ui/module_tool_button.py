@@ -26,7 +26,7 @@ from .llm_modality import (
     LLM_MODALITY_VISION,
     LLM_MODALITY_VISION_COLOR,
 )
-from .misc import themed_icon_path
+from .misc import set_themed_icon, themed_icon_path
 from .module_param_i18n import module_display_name
 from ballontranslator.utils import shared
 from ballontranslator.utils.config import pcfg
@@ -131,7 +131,7 @@ def _theme_foreground_hex() -> str:
 
 def _theme_menu_background_hex() -> str:
     fallback = '#21252b' if pcfg.darkmode else '#e1e4eb'
-    return _theme_value('@emptyContentBackgroundColor', fallback)
+    return _theme_value('@menuBackgroundColor', fallback)
 
 
 def _blend_hex(color: str, target: str, amount: float) -> str:
@@ -161,7 +161,7 @@ def _rgba_from_hex(color: str, alpha_percent: int) -> str:
 
 
 def _set_bottom_tool_button_visuals(tool_btn: QToolButton, icon_filename: str, color: str = ''):
-    tool_btn.setIcon(QIcon(themed_icon_path(icon_filename)))
+    set_themed_icon(tool_btn, icon_filename)
     tool_btn.setIconSize(QSize(18, 18))
     style_enum = getattr(Qt, 'ToolButtonStyle', Qt)
     tool_btn.setToolButtonStyle(style_enum.ToolButtonTextBesideIcon)
@@ -505,6 +505,9 @@ class ModuleSelectionWidget(Widget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(1)
+        self.caption_label = QLabel(self)
+        self.caption_label.setObjectName('BottomBarCaption')
+        layout.addWidget(self.caption_label)
         layout.addWidget(self.tool_btn)
         layout.addWidget(self.edit_btn)
         layout.addWidget(self.cfg_btn)

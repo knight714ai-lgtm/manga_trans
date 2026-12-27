@@ -632,6 +632,24 @@ class RunPipelineDialogTests(unittest.TestCase):
         dialog.close()
         self.assertEqual(self.save_config_mock.call_count, 5)
 
+    def test_continue_is_available_only_while_pages_are_unfinished(self) -> None:
+        project = ProjImgTrans()
+        project.pages = {'1.png': [], '2.png': []}
+        project._image_info = {
+            '1.png': {'finish_code': RunStatus.FIN_ALL},
+            '2.png': {'finish_code': RunStatus.FIN_DET},
+        }
+        dialog = RunPipelineDialog(project=project)
+        self.addCleanup(dialog.deleteLater)
+        self.assertTrue(dialog.continue_button.isEnabled())
+        self.assertIn('1', dialog.action_hint.text())
+
+        project.set_page_progress('2.png', RunStatus.FIN_ALL)
+        dialog = RunPipelineDialog(project=project)
+        self.addCleanup(dialog.deleteLater)
+        self.assertFalse(dialog.continue_button.isEnabled())
+        self.assertTrue(dialog.run_button.isEnabled())
+
     def test_module_activator_selector_and_auxiliary_actions(self):
         dialog = RunPipelineDialog()
         activator = dialog.module_activators[0]
@@ -1093,6 +1111,7 @@ class RunPipelineDialogTests(unittest.TestCase):
             on_run_llm_profile_selected=lambda _module_type, _profile_id: None,
             llm_profile_selection_changed=FakeSignal(),
             show_module_param_dialog=lambda _module_type, _module_name: None,
+            llmContextEditor=SimpleNamespace(fold_unused_views=lambda: None),
         )
 
         class FakeDialog:

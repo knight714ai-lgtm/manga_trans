@@ -66,6 +66,7 @@ from ...custom_widget import (
     TextCheckerLabel,
     Widget,
 )
+from ...custom_widget.helper import themeColor
 from ..item import TextBlkItem
 from ..font_family import qfont_with_family
 from ..annotations import (
@@ -153,7 +154,7 @@ class AlignmentBtnGroup(QFrame):
             button.clicked.connect(self.alignBtnPressed)
             hlayout.addWidget(button)
         hlayout.setSpacing(0)
-        hlayout.setContentsMargins(8, 8, 8, 8)
+        hlayout.setContentsMargins(0, 0, 0, 0)
         self.setAlignment(0)
 
     def alignBtnPressed(self) -> None:
@@ -310,18 +311,14 @@ class EmphasisToolButton(QToolButton):
         icon_width = max(1, self.width() - arrow_width)
         icon_rect = self.rect()
         icon_rect.setWidth(icon_width)
-        if self.isChecked() and self.isEnabled():
-            painter.fillRect(
-                icon_rect.adjusted(2, 2, -2, -2), QColor(30, 147, 229)
-            )
+        color = self.palette().text().color()
         if self.isEnabled() and (self.isChecked() or self.underMouse()):
-            painter.setPen(QPen(QColor(30, 147, 229), 2))
-            painter.drawRect(icon_rect.adjusted(1, 1, -1, -1))
-        color = (
-            QColor('white')
-            if self.isChecked() and self.isEnabled()
-            else self.palette().text().color()
-        )
+            background = QColor(themeColor() if self.isChecked() else color)
+            background.setAlpha(40 if self.isChecked() else 20)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(background)
+            painter.drawRoundedRect(self.rect(), 6, 6)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
         if not self.isEnabled():
             color.setAlpha(110)
         painter.setPen(color)
@@ -357,10 +354,6 @@ class EmphasisToolButton(QToolButton):
         glyph_y = glyph_bottom - glyph_bounds.bottom()
         painter.drawText(glyph_x, glyph_y, glyph)
 
-        separator = QColor(color)
-        separator.setAlpha(90)
-        painter.setPen(QPen(separator, 1))
-        painter.drawLine(icon_width, 3, icon_width, self.height() - 4)
         painter.setPen(QPen(color, 1.2))
         arrow_x = self.width() - arrow_width // 2
         arrow_y = self.height() // 2
@@ -385,7 +378,7 @@ class FormatGroupBtn(QFrame):
         hlayout.addWidget(self.underlineBtn)
         hlayout.addWidget(self.emphasisBtn)
         hlayout.setSpacing(0)
-        hlayout.setContentsMargins(8, 8, 8, 8)
+        hlayout.setContentsMargins(0, 0, 0, 0)
 
     def setItalic(self) -> None:
         self.param_changed.emit('italic', self.italicBtn.isChecked())
@@ -527,7 +520,7 @@ class FontSizeBox(QFrame):
         hlayout.addWidget(self.drag_label)
         hlayout.addWidget(self.fcombobox)
         hlayout.addLayout(vlayout)
-        hlayout.setSpacing(3)
+        hlayout.setSpacing(4)
         hlayout.setContentsMargins(0, 0, 0, 0)
 
     def getFontSize(self) -> str:
@@ -908,7 +901,7 @@ class FontFormatPanel(Widget):
         linesp_hlayout = QHBoxLayout()
         linesp_hlayout.addWidget(self.lineSpacingLabel)
         linesp_hlayout.addWidget(self.lineSpacingBox)
-        linesp_hlayout.setSpacing(7)
+        linesp_hlayout.setSpacing(4)
         
         self.colorPicker = ColorPickerLabel(self, param_name='frgb')
         self.colorPicker.setObjectName('FontFormatColorPicker')
@@ -974,7 +967,7 @@ class FontFormatPanel(Widget):
         lettersp_hlayout = QHBoxLayout()
         lettersp_hlayout.addWidget(self.letterSpacingLabel)
         lettersp_hlayout.addWidget(self.letterSpacingBox)
-        lettersp_hlayout.setSpacing(7)
+        lettersp_hlayout.setSpacing(4)
 
         self.global_fontfmt_str = self.tr("Global Font Format")
         self.textstyle_panel = TextStylePresetPanel(
@@ -1036,18 +1029,16 @@ class FontFormatPanel(Widget):
         for label in (self.foldTextBtn, self.sourceBtn, self.transBtn):
             label.setObjectName("FontFormatActionLabel")
 
-        FONTFORMAT_SPACING = 5
+        ROW_SPACING = 8
 
         vl0 = QVBoxLayout()
-        vl0.addWidget(self.textstyle_panel.view_widget)
         vl0.addWidget(self.textadvancedfmt_panel.view_widget)
         vl0.addWidget(self.texteffect_panel.view_widget)
         vl0.addWidget(self.texttransform_panel.view_widget)
-        vl0.setSpacing(0)
+        vl0.setSpacing(2)
         vl0.setContentsMargins(0, 0, 0, 0)
         hl1 = QHBoxLayout()
         font_selector_layout = QHBoxLayout()
-        font_selector_layout.addWidget(self.colorPicker)
         font_selector_layout.addWidget(self.familybox, 1)
         if self.reloadFontsButton is not None:
             font_selector_layout.addWidget(self.reloadFontsButton)
@@ -1055,47 +1046,60 @@ class FontFormatPanel(Widget):
         font_selector_layout.setContentsMargins(0, 0, 0, 0)
         hl1.addLayout(font_selector_layout, 1)
         hl1.addWidget(self.fontWeightBox)
-        hl1.setSpacing(7)
-        hl1.setContentsMargins(0, 11, 0, 0)
+        hl1.setSpacing(4)
+        hl1.setContentsMargins(0, 0, 0, 0)
         hl2 = QHBoxLayout()
-        hl2.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hl2.addWidget(self.alignBtnGroup)
+        hl2.addStretch(1)
         hl2.addWidget(self.formatBtnGroup)
+        hl2.addStretch(1)
         vertical_layout = QHBoxLayout()
         vertical_layout.addWidget(self.verticalChecker)
         vertical_layout.addWidget(self.tateChuYokoChecker)
         vertical_layout.addWidget(self.romanAlignmentChecker)
+        vertical_layout.addWidget(self.bubbleShapeChecker)
         vertical_layout.setSpacing(0)
         vertical_layout.setContentsMargins(0, 0, 0, 0)
         hl2.addLayout(vertical_layout)
-        hl2.setSpacing(FONTFORMAT_SPACING)
+        hl2.setSpacing(4)
         hl2.setContentsMargins(0, 0, 0, 0)
         hl3 = QHBoxLayout()
-        hl3.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hl3.addWidget(self.colorPicker)
+        hl3.addStretch(1)
         hl3.addWidget(self.fontsizebox)
+        hl3.addStretch(1)
         hl3.addLayout(lettersp_hlayout)
+        hl3.addStretch(1)
         hl3.addLayout(linesp_hlayout)
-        hl3.addWidget(self.bubbleShapeChecker)
-        hl3.setContentsMargins(3, FONTFORMAT_SPACING, 3, 0)
-        hl3.setSpacing(12)
+        hl3.setContentsMargins(0, 0, 0, 0)
+        hl3.setSpacing(4)
+        format_card = QFrame(self)
+        format_card.setObjectName('FontFormatCard')
+        format_layout = QVBoxLayout(format_card)
+        format_layout.addLayout(hl1)
+        format_layout.addLayout(hl3)
+        format_layout.addLayout(hl2)
+        format_layout.setContentsMargins(9, 9, 9, 9)
+        format_layout.setSpacing(ROW_SPACING)
         hl4 = QHBoxLayout()
-        hl4.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        text_switch = QFrame(self)
+        text_switch.setObjectName('TextListSwitch')
+        text_switch_layout = QHBoxLayout(text_switch)
+        text_switch_layout.addWidget(self.sourceBtn, 1)
+        text_switch_layout.addWidget(self.transBtn, 1)
+        text_switch_layout.setContentsMargins(2, 2, 2, 2)
+        text_switch_layout.setSpacing(2)
+        hl4.addWidget(text_switch, 1)
         hl4.addWidget(self.foldTextBtn)
-        hl4.addWidget(self.sourceBtn)
-        hl4.addWidget(self.transBtn)
-        hl4.setStretch(0, 1)
-        hl4.setStretch(1, 1)
-        hl4.setStretch(2, 1)
-        hl4.setContentsMargins(0, 11, 0, 0)
-        hl4.setSpacing(0)
+        hl4.setContentsMargins(0, 2, 0, 0)
+        hl4.setSpacing(6)
 
+        self.vlayout.addWidget(self.textstyle_panel.view_widget)
+        self.vlayout.addWidget(format_card)
         self.vlayout.addLayout(vl0)
-        self.vlayout.addLayout(hl1)
-        self.vlayout.addLayout(hl3)
-        self.vlayout.addLayout(hl2)
         self.vlayout.addLayout(hl4)
-        self.vlayout.setContentsMargins(0, 0, 6, 0)
-        self.vlayout.setSpacing(0)
+        self.vlayout.setContentsMargins(8, 4, 8, 0)
+        self.vlayout.setSpacing(ROW_SPACING)
 
         self.focusOnColorDialog = False
         C.active_format = self.global_format
@@ -1579,6 +1583,12 @@ class FontFormatPanel(Widget):
             if self.global_mode() and len(updated_keys) > 0:
                 self.set_active_format(self.global_format)
             self.set_globalfmt_title()
+            if SW.canvas is not None:
+                SW.canvas.toast.show_message(
+                    self.tr('New text will now use "{style}".').format(
+                        style=active_text_style_label.fontfmt._style_name,
+                    )
+                )
         else:
             if self.global_mode():
                 self.set_globalfmt_title()
@@ -1681,6 +1691,10 @@ class FontFormatPanel(Widget):
                 )
                 self.set_globalfmt_title()
             if transform_items and not preserve_local_owner:
+                if len(transform_items) > 1:
+                    self.textstyle_panel.setTitle(
+                        self.tr('{count} text boxes selected').format(count=len(transform_items))
+                    )
                 self.texttransform_panel.set_transform_items(transform_items)
                 self.texteffect_panel.set_effect_items(effect_items)
             
@@ -1695,7 +1709,10 @@ class FontFormatPanel(Widget):
                     blk_fmt, multi_size, update_effect_panel=False
                 )
                 self.texteffect_panel.set_effect_items([textblk_item])
-                self.textstyle_panel.setTitle(f'TextBlock #{textblk_item.idx}')
+                # Match the one-based number shown on the canvas.
+                self.textstyle_panel.setTitle(
+                    self.tr('Text box {number} selected').format(number=textblk_item.idx + 1)
+                )
         self.sync_bubble_controls()
 
     def _owns_widget(self, widget: Optional[QWidget]) -> bool:

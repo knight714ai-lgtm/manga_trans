@@ -229,7 +229,16 @@ class PipelineModuleActivator(QWidget):
         self.menu.llm_profile_changed.connect(self._on_profile_selected)
         self.refreshSelection()
         self.selector.installEventFilter(self)
-        layout.addWidget(self.selector, 1)
+        # Module names say nothing about the job they do, so name the stage too.
+        stage_label = QLabel(text, self)
+        stage_label.setObjectName('RunPipelineStageLabel')
+        stage_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        selector_layout = QVBoxLayout()
+        selector_layout.setContentsMargins(4, 0, 0, 0)
+        selector_layout.setSpacing(0)
+        selector_layout.addWidget(stage_label)
+        selector_layout.addWidget(self.selector)
+        layout.addLayout(selector_layout, 1)
         layout.addWidget(self.config_button)
 
         self.button.toggled.connect(self._refresh_active_state)
@@ -369,6 +378,7 @@ class RunPipelineDialog(QDialog):
         self.project = project
         self.translator_metadata = translator_metadata or {}
         self._app_event_filter_installed = False
+        self._unfinished_pages = 0
         self._checkbox_settings: dict[QCheckBox, tuple[object, str]] = {}
         self.setObjectName('RunPipelineDialog')
         self.setWindowTitle(self.tr('Run'))
@@ -432,8 +442,11 @@ class RunPipelineDialog(QDialog):
         self.content_dock.setWidget(self.content_stack)
         layout.addWidget(self.content_dock)
 
+        self.action_hint = self._create_hint('', surface)
+        layout.addWidget(self.action_hint)
+
         button_row = QHBoxLayout()
-        button_row.setContentsMargins(0, 10, 0, 0)
+        button_row.setContentsMargins(0, 0, 0, 0)
         button_row.setSpacing(8)
         button_row.addStretch()
 
@@ -457,6 +470,7 @@ class RunPipelineDialog(QDialog):
 
         self.workflow_selector.currentIndexChanged.connect(self._set_pipeline_page)
         self.finished.connect(self._save_config_on_finish)
+        self._refresh_progress()
         self._set_pipeline_page(self.workflow_selector.currentIndex(), persist=False)
         initial_height = self.sizeHint().height()
         self.setMinimumHeight(initial_height)
@@ -738,7 +752,11 @@ class RunPipelineDialog(QDialog):
             'Copy pages outside the range to the result folder unchanged, without using any model. '
             'Pages that already have text or a saved result are left alone.'
         ))
-        self._refresh_progress()
+
+    def _create_hint(self, text: str, parent: QWidget) -> QLabel:
+        hint = QLabel(text, parent)
+        hint.setObjectName('RunPipelineHint')
+        return hint
 
     def _add_checkbox_setting(
         self,
@@ -778,6 +796,9 @@ class RunPipelineDialog(QDialog):
             pcfg.module,
             'keep_exist_textlines',
         )
+        self.keep_existing_lines.setToolTip(self.tr(
+            'Keep the text boxes already on the page and only add newly found ones.'
+        ))
 
     def _build_ocr_settings(self, section: QWidget, layout: QVBoxLayout):
         self.remove_empty_textblocks = self._add_checkbox_setting(
@@ -789,6 +810,9 @@ class RunPipelineDialog(QDialog):
             pcfg,
             'restore_ocr_empty',
         )
+        self.remove_empty_textblocks.setToolTip(self.tr(
+            'Delete text boxes in which no text was recognized.'
+        ))
         self.keep_latin_text = self._add_checkbox_setting(
             section,
             layout,
@@ -928,6 +952,10 @@ class RunPipelineDialog(QDialog):
             pcfg.module,
             'check_need_inpaint',
         )
+        self.skip_simple_cases.setToolTip(self.tr(
+            'Fill plain backgrounds, such as white speech balloons, with one color '
+            'instead of running the inpainting model. Faster, with the same look.'
+        ))
         self.filter_mask_by_text_boxes = self._add_checkbox_setting(
             section,
             layout,
@@ -937,6 +965,9 @@ class RunPipelineDialog(QDialog):
             pcfg.module,
             'filter_mask_by_bboxes',
         )
+        self.filter_mask_by_text_boxes.setToolTip(self.tr(
+            'Only erase inside text boxes, so artwork mistaken for text stays.'
+        ))
 
     def _translation_options(self, key: str, current: str):
         options = list(self.translator_metadata.get(key, ()))
@@ -1147,11 +1178,11 @@ class RunPipelineDialog(QDialog):
         self.llm_context_header_row.setObjectName(
             'RunPipelineGeneralSettingRow'
         )
-        llm_context_header_layout = QHBoxLayout(
+        llm_context_header_layout = QVBoxLayout(
             self.llm_context_header_row
         )
         llm_context_header_layout.setContentsMargins(0, 8, 0, 0)
-        llm_context_header_layout.setSpacing(12)
+        llm_context_header_layout.setSpacing(4)
         llm_context_header = QLabel(
             self.tr('LLM Context'),
             self.llm_context_header_row,
@@ -1190,11 +1221,18 @@ class RunPipelineDialog(QDialog):
                 QSizePolicy.Policy.Fixed,
                 QSizePolicy.Policy.Preferred,
             )
-        llm_context_header_layout.addWidget(self.llm_vision_checkbox)
-        llm_context_header_layout.addWidget(
-            self.llm_summary_memory_checkbox
-        )
-        llm_context_header_layout.addStretch()
+        for checkbox, hint in (
+            (self.llm_vision_checkbox, self.tr(
+                'Shows the page picture to the model, so it can tell who is speaking.'
+            )),
+            (self.llm_summary_memory_checkbox, self.tr(
+                'Has the model summarize each page for long stories. Uses more tokens.'
+            )),
+        ):
+            llm_context_header_layout.addWidget(checkbox)
+            llm_context_header_layout.addWidget(
+                self._create_hint(hint, self.llm_context_header_row)
+            )
         self.llm_context_header_row.setVisible(
             self._llm_settings_visible
         )
@@ -1205,8 +1243,17 @@ class RunPipelineDialog(QDialog):
             1,
             2,
         )
-        translation_grid.addWidget(llm_context_row, 3, 0)
-        translation_grid.addWidget(llm_context_budget_row, 3, 1)
+        translation_grid.addWidget(llm_context_row, 4, 0)
+        translation_grid.addWidget(llm_context_budget_row, 4, 1)
+        self.llm_context_hint = self._create_hint(
+            self.tr(
+                '"+history" also sends earlier translations, up to the token budget, '
+                'to keep names consistent.'
+            ),
+            section,
+        )
+        self.llm_context_hint.setVisible(self._llm_settings_visible)
+        translation_grid.addWidget(self.llm_context_hint, 5, 0, 1, 2)
 
         llm_features_row = QWidget(section)
         self.llm_features_row = llm_features_row
@@ -1238,7 +1285,7 @@ class RunPipelineDialog(QDialog):
             'Ignore and replace the current page summary when translating '
             'it again.'
         ))
-        translation_grid.addWidget(llm_features_row, 4, 0, 1, 2)
+        translation_grid.addWidget(llm_features_row, 3, 0, 1, 2)
 
         self.context_row.setVisible(not self._llm_settings_visible)
 
@@ -1303,6 +1350,7 @@ class RunPipelineDialog(QDialog):
             self._llm_settings_visible
         )
         self.llm_context_row.setVisible(self._llm_settings_visible)
+        self.llm_context_hint.setVisible(self._llm_settings_visible)
         self.llm_context_budget_row.setVisible(self._llm_settings_visible)
         self.glossary_row.setVisible(self._llm_settings_visible)
         self.glossary_mode_row.setVisible(self._llm_settings_visible)
@@ -1576,6 +1624,23 @@ class RunPipelineDialog(QDialog):
         pages = self._project_page_names()
         finished_pages = [bool(self.project.get_page_progress(page)) for page in pages]
         self.page_range_progress.set_finished_pages(finished_pages)
+        self._unfinished_pages = finished_pages.count(False)
+        self.continue_button.setEnabled(self._unfinished_pages > 0)
+        self._refresh_action_hint()
+
+    def _refresh_action_hint(self) -> None:
+        """Say what the action buttons would do, before anything is spent."""
+        if self.workflow_selector.currentIndex() == 1:
+            text = self.tr('Redraws and saves every page. Nothing is translated again.')
+        elif self._unfinished_pages:
+            text = self.tr(
+                'Run redoes the selected pages. Continue only does the '
+                '{count} unfinished page(s).'
+            ).format(count=self._unfinished_pages)
+        else:
+            text = self.tr('Every page is finished. Run would redo the selected pages.')
+        self.action_hint.setText(text)
+        self.action_hint.setVisible(self.project is not None)
 
     def _build_rendering_page(self) -> QWidget:
         page = QWidget(self)
@@ -1620,6 +1685,7 @@ class RunPipelineDialog(QDialog):
         self.render_button.setVisible(rendering)
         self.render_button.setDefault(rendering)
         self.continue_button.setDefault(not rendering)
+        self._refresh_action_hint()
         self._fit_to_current_workflow()
 
     def _on_render_without_text_style_update_changed(self, checked: bool):

@@ -3,7 +3,7 @@
 import math
 
 from qtpy.QtCore import QEvent, QPoint, QRect, QSize, Signal, Qt
-from qtpy.QtGui import QColor, QIcon, QKeyEvent, QPainter
+from qtpy.QtGui import QColor, QKeyEvent, QPainter
 from qtpy.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -18,10 +18,10 @@ from qtpy.QtWidgets import (
 
 from ballontranslator.utils.fontformat import TEXT_TRANSFORM_PRECISION
 
-from ...custom_widget import SmallSizeControlLabel
+from ...custom_widget import SmallSizeControlLabel, themeColor
 from ...custom_widget.combobox import BottomBorderComboBox
 from ...icon_rendering import render_svg_pixmap
-from ...misc import themed_icon_path
+from ...misc import set_themed_icon, themed_icon_path
 
 
 class TransformDragLabel(SmallSizeControlLabel):
@@ -134,7 +134,9 @@ class _TransformIntegerEdit(_TransformValueEdit):
         ):
             if self._hover_button == name and self.isEnabled():
                 painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(QColor(30, 147, 229, 32))
+                hover_color = themeColor()
+                hover_color.setAlpha(32)
+                painter.setBrush(hover_color)
                 painter.drawRoundedRect(rect, 3, 3)
             pixmap = render_svg_pixmap(
                 themed_icon_path(icon_name),
@@ -583,9 +585,7 @@ class TransformParameterPanel(QFrame):
 
         self.move_up_button = QToolButton(self)
         self.move_up_button.setObjectName('TextTransformMoveButton')
-        self.move_up_button.setIcon(
-            QIcon(themed_icon_path('chevron-up.svg'))
-        )
+        set_themed_icon(self.move_up_button, 'chevron-up.svg')
         self.move_up_button.setToolTip(self.tr('Move Up'))
         self.move_up_button.setAccessibleName(self.tr('Move Up'))
         self.move_up_button.clicked.connect(
@@ -594,9 +594,7 @@ class TransformParameterPanel(QFrame):
 
         self.move_down_button = QToolButton(self)
         self.move_down_button.setObjectName('TextTransformMoveButton')
-        self.move_down_button.setIcon(
-            QIcon(themed_icon_path('chevron-down.svg'))
-        )
+        set_themed_icon(self.move_down_button, 'chevron-down.svg')
         self.move_down_button.setToolTip(self.tr('Move Down'))
         self.move_down_button.setAccessibleName(self.tr('Move Down'))
         self.move_down_button.clicked.connect(
@@ -605,9 +603,7 @@ class TransformParameterPanel(QFrame):
 
         self.close_button = QToolButton(self)
         self.close_button.setObjectName('TextTransformCloseButton')
-        self.close_button.setIcon(
-            QIcon(themed_icon_path('titlebar_close.svg'))
-        )
+        set_themed_icon(self.close_button, 'titlebar_close.svg')
         self.close_button.setToolTip(self.tr('Delete Transform'))
         self.close_button.setAccessibleName(self.tr('Delete Transform'))
         self.close_button.clicked.connect(

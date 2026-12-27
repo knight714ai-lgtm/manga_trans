@@ -99,7 +99,7 @@ class LLMContextEditor(QSplitter):
             QSizePolicy.Policy.Expanding,
             QSizePolicy.Policy.Expanding,
         )
-        self.setMinimumWidth(300)
+        self.setMinimumWidth(270)
         self._page_widget = page_widget
         self._project = project
         self._page_key = project.current_img if project is not None else None
@@ -216,6 +216,24 @@ class LLMContextEditor(QSplitter):
         self.memory_view.setVisible(
             visible and pcfg.show_llm_compact_memory
         )
+
+    def fold_unused_views(self) -> None:
+        """Leave room for the page list while nothing uses page context.
+
+        Summaries and memory only reach a translation request when the summary
+        option is on, so without it empty editors stay folded. The saved
+        preference is kept and returns with the option or with saved text.
+        """
+        in_use = pcfg.module.llm_translate_summary_memory
+        for view, editor in (
+            (self.summary_view, self.summary_editor),
+            (self.memory_view, self.memory_editor),
+        ):
+            expand = getattr(pcfg, view.config_expand_name) and bool(
+                in_use or editor.toPlainText()
+            )
+            if view.title_label.expanded != expand:
+                view.set_expend_area(expand, set_config=False)
 
     def _redistribute_view_space(self) -> None:
         """Give folded editor space to the page list and reclaim it on reopen."""

@@ -61,6 +61,7 @@ class SelectionWindow(QWidget):
         )
         self.drawingPanel = SimpleNamespace(setInpainter=Mock())
         self.show_module_param_dialog = Mock()
+        self.llmContextEditor = Mock()
         self.bottomBar = SimpleNamespace()
         for attr, role, modality, options, setter, profile_slot in (
             ('textdet_selector', 'textdetector', '', GET_VALID_TEXTDETECTORS(), self.module_manager.selectTextDetector, None),

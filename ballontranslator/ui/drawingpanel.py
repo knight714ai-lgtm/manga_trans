@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from qtpy.QtCore import Signal, Qt, QPointF, QSize, QSizeF, QLineF, QRectF, QSignalBlocker, QTimer
 from qtpy.QtWidgets import QAbstractSpinBox, QGridLayout, QPushButton, QComboBox, QPlainTextEdit, QToolButton, QSizePolicy, QBoxLayout, QCheckBox, QHBoxLayout, QGraphicsView, QSpinBox, QStackedWidget, QVBoxLayout, QLabel, QGraphicsPixmapItem, QGraphicsEllipseItem
-from qtpy.QtGui import QIcon, QPen, QColor, QCursor, QPainter, QPixmap, QBrush, QFontMetrics, QImage
+from qtpy.QtGui import QPen, QColor, QCursor, QPainter, QPixmap, QBrush, QFontMetrics, QImage
 
 from typing import Union, Tuple, List
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -26,7 +26,8 @@ from .llm_modality import LLM_MODALITY_IMAGE
 from .image_edit import ImageEditMode, PenShape, PixmapItem, StrokeImgItem, shape_fill_image
 from .custom_widget import Widget, SeparatorWidget, PaintQSlider, ColorPickerLabel
 from .canvas import Canvas
-from .misc import ndarray2pixmap, themed_icon_path
+from .misc import ndarray2pixmap, set_themed_icon
+from .themed_icon_button import ThemedIconButton
 from ballontranslator.utils.config import DrawPanelConfig, pcfg
 from ballontranslator.utils.llm_profiles import LLMProfile, LLM_INPAINT_KEY, profile_by_id
 from ballontranslator.utils.shared import CONFIG_COMBOBOX_SHORT, CONFIG_COMBOBOX_HEIGHT
@@ -104,19 +105,27 @@ def _create_thickness_control(
     return slider, spinbox, layout
 
 
-class DrawToolCheckBox(QCheckBox):
+class DrawToolButton(ThemedIconButton):
+    """Named tool that stays selected until another tool is chosen."""
+
     checked = Signal()
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
-        self.stateChanged.connect(self.on_state_changed)
+    ICON_SIZE = 22
+    ACTIVE_SUFFIX = '_activate'
+    BUTTON_STYLE = Qt.ToolButtonStyle.ToolButtonTextUnderIcon
+
+    def __init__(self, icon_name: str, name: str, usage: str, parent=None) -> None:
+        super().__init__(icon_name, name, parent)
+        self.usage = usage
+        self.setCheckable(True)
+        self.toggled.connect(self.on_toggled)
 
     def mousePressEvent(self, event) -> None:
         if self.isChecked():
             return
         return super().mousePressEvent(event)
 
-    def on_state_changed(self, state: int) -> None:
-        if self.isChecked():
+    def on_toggled(self, checked: bool) -> None:
+        if checked:
             self.checked.emit()
 
 class ToolNameLabel(QLabel):
@@ -220,9 +229,7 @@ class InpainterSelectorRow(Widget):
         self.config_button = QPushButton(self)
         self.config_button.setObjectName('DrawingInpainterConfigButton')
         self.config_button.setFixedSize(24, 24)
-        self.config_button.setIcon(
-            QIcon(themed_icon_path('leftbar_config_activate.svg'))
-        )
+        set_themed_icon(self.config_button, 'leftbar_config_activate.svg')
         self.config_button.setToolTip(self.tr('Config'))
         self.config_button.setAccessibleName(self.tr('Config'))
         self.config_button.clicked.connect(self.config_requested)
@@ -715,15 +722,21 @@ class DrawingPanel(Widget):
         canvas.magic_wand_hover_left.connect(self.clear_magic_wand_preview)
         canvas.image_layers_updated.connect(self._refresh_magic_wand_preview)
 
-        self.currentTool: DrawToolCheckBox = None
-        self.handTool = DrawToolCheckBox()
+        self.currentTool: DrawToolButton = None
+        self.handTool = DrawToolButton(
+            'drawingtools_hand', self.tr('Move'),
+            self.tr('Drag to move the page. Pick another tool to change the picture.'),
+        )
         self.handTool.setObjectName("DrawHandTool")
         self.handTool.checked.connect(self.on_use_handtool)
-        self.handTool.stateChanged.connect(self.on_handchecker_changed)
-        self.inpaintTool = DrawToolCheckBox()
+        self.handTool.toggled.connect(self.on_handchecker_changed)
+        self.inpaintTool = DrawToolButton(
+            'drawingtools_inpaint', self.tr('Erase text'),
+            self.tr('Brush over leftover text. It is erased and the artwork behind it is filled in.'),
+        )
         self.inpaintTool.setObjectName("DrawInpaintTool")
         self.inpaintTool.checked.connect(self.on_use_inpainttool)
-        self.inpaintTool.stateChanged.connect(self.on_brushchecker_changed)
+        self.inpaintTool.toggled.connect(self.on_brushchecker_changed)
         self.inpaintConfigPanel = InpaintPanel()
         self.inpaintConfigPanel.thicknessChanged.connect(self.setInpaintToolWidth)
         self.inpaintConfigPanel.shapeChanged.connect(self.setInpaintShape)
@@ -731,10 +744,13 @@ class DrawingPanel(Widget):
         self.inpaintConfigPanel.rangeChanged.connect(self.on_magicwand_range_changed)
         self.inpaintConfigPanel.fillModeChanged.connect(self.on_magicwand_fill_mode_changed)
 
-        self.rectTool = DrawToolCheckBox()
+        self.rectTool = DrawToolButton(
+            'bottombar_textblock', self.tr('Erase box'),
+            self.tr('Drag a box around text to erase it all at once.'),
+        )
         self.rectTool.setObjectName("DrawRectTool")
         self.rectTool.checked.connect(self.on_use_recttool)
-        self.rectTool.stateChanged.connect(self.on_rectchecker_changed)
+        self.rectTool.toggled.connect(self.on_rectchecker_changed)
         self.rectPanel = RectPanel()
         self.rectPanel.inpaint_btn_clicked.connect(self.on_rect_inpaintbtn_clicked)
         self.rectPanel.delete_btn_clicked.connect(self.on_rect_deletebtn_clicked)
@@ -747,10 +763,13 @@ class DrawingPanel(Widget):
                 self.inpainter_config_requested
             )
 
-        self.penTool = DrawToolCheckBox()
+        self.penTool = DrawToolButton(
+            'drawingtools_pen', self.tr('Pen'),
+            self.tr('Left-drag to paint with a color. Right-drag to remove what you painted.'),
+        )
         self.penTool.setObjectName("DrawPenTool")
         self.penTool.checked.connect(self.on_use_pentool)
-        self.penTool.stateChanged.connect(self.on_brushchecker_changed)
+        self.penTool.toggled.connect(self.on_brushchecker_changed)
         self.penConfigPanel = PenConfigPanel()
         self.penConfigPanel.thicknessChanged.connect(self.setPenToolWidth)
         self.penConfigPanel.colorChanged.connect(self.setPenToolColor)
@@ -761,21 +780,29 @@ class DrawingPanel(Widget):
             brush_tip + '\n' + self.tr('Hold Ctrl to accumulate brush strokes; release Ctrl to inpaint.')
         )
 
-        self.shapeTool = DrawToolCheckBox()
+        self.shapeTool = DrawToolButton(
+            'drawingtools_shape', self.tr('Shape Fill'),
+            self.tr('Left-drag to draw a filled shape. Right-drag to remove it.'),
+        )
         self.shapeTool.setObjectName('DrawShapeTool')
-        self.shapeTool.setToolTip(self.tr('Shape Fill: left-drag to fill, right-drag to erase'))
-        self.shapeTool.setAccessibleName(self.tr('Shape Fill'))
         self.shapeTool.checked.connect(self.on_use_shapetool)
-        self.shapeTool.stateChanged.connect(self.on_shapechecker_changed)
+        self.shapeTool.toggled.connect(self.on_shapechecker_changed)
         self.shapePanel = ShapeFillPanel()
 
         toolboxlayout = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         toolboxlayout.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        toolboxlayout.addWidget(self.handTool)
-        toolboxlayout.addWidget(self.inpaintTool)
-        toolboxlayout.addWidget(self.penTool)
-        toolboxlayout.addWidget(self.rectTool)
-        toolboxlayout.addWidget(self.shapeTool)
+        self.tool_usage_label = QLabel(self)
+        self.tool_usage_label.setObjectName('DrawToolUsage')
+        self.tool_usage_label.setWordWrap(True)
+        for tool in (
+            self.handTool,
+            self.inpaintTool,
+            self.penTool,
+            self.rectTool,
+            self.shapeTool,
+        ):
+            tool.checked.connect(self._show_tool_usage)
+            toolboxlayout.addWidget(tool)
 
         self.canvas.painting_pen = self.pentool_pen = \
             QPen(Qt.GlobalColor.black, 1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
@@ -800,11 +827,17 @@ class DrawingPanel(Widget):
 
         layout = QVBoxLayout(self)
         layout.addLayout(toolboxlayout)
+        layout.addWidget(self.tool_usage_label)
         layout.addWidget(SeparatorWidget())
         layout.addWidget(self.toolConfigStackwidget)
-        layout.addWidget(SeparatorWidget())
+        self.tool_config_separator = SeparatorWidget()
+        layout.addWidget(self.tool_config_separator)
         layout.addLayout(masklayout)
+        layout.addStretch(1)
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+    def _show_tool_usage(self) -> None:
+        self.tool_usage_label.setText(self.sender().usage)
 
     def _inpainter_selector_rows(self):
         return (
@@ -839,8 +872,8 @@ class DrawingPanel(Widget):
     def setShortcutTip(self, tool_name: str, shortcut: str):
         try:
             tool = f'{tool_name}Tool'
-            tool: QStackedWidget = getattr(self, tool)
-            tool.setToolTip(f'{shortcut}')
+            tool: DrawToolButton = getattr(self, tool)
+            tool.setToolTip(f'{tool.text()} ({shortcut})')
         except:
             LOGGER.error(f'{tool} not found in drawing panel')
 
@@ -1481,10 +1514,9 @@ class DrawingPanel(Widget):
         )
 
     def on_handchecker_changed(self):
-        if self.handTool.isChecked():
-            self.toolConfigStackwidget.hide()
-        else:
-            self.toolConfigStackwidget.show()
+        has_options = not self.handTool.isChecked()
+        self.toolConfigStackwidget.setVisible(has_options)
+        self.tool_config_separator.setVisible(has_options)
 
     def on_end_create_rect(self, rect: QRectF, mode: int) -> None:
         if self.currentTool == self.rectTool:

@@ -1,7 +1,7 @@
 import os
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -18,6 +18,8 @@ from ballontranslator.ui.mainwindow import MainWindow
 from ballontranslator.ui.bulk_page_summary_editor import (
     BulkPageSummaryDialog,
 )
+from ballontranslator.utils import shared
+from ballontranslator.utils.config import pcfg
 from ballontranslator.utils.proj_imgtrans import ProjImgTrans
 
 
@@ -59,6 +61,30 @@ class LLMContextEditorTest(unittest.TestCase):
         self.assertEqual(panel.summary_editor.toPlainText(), 'Page two.')
         self.assertIn('Shared memory.', panel.memory_editor.toPlainText())
         panel.deleteLater()
+
+    def test_unused_editors_fold_until_the_option_or_text_needs_them(self) -> None:
+        project = self._project()
+        panel = LLMContextEditor(QWidget(), project)
+        self.addCleanup(panel.deleteLater)
+        with patch.object(shared, 'register_view_widget', create=True):
+            panel.register_views()
+        with patch.multiple(
+            pcfg, expand_llm_page_summary=True, expand_llm_compact_memory=True,
+        ), patch.object(pcfg.module, 'llm_translate_summary_memory', False):
+            panel.fold_unused_views()
+            self.assertFalse(panel.summary_view.title_label.expanded)
+            self.assertFalse(panel.memory_view.title_label.expanded)
+
+            panel.memory_editor.setPlainText('Shared memory.')
+            panel.fold_unused_views()
+            self.assertFalse(panel.summary_view.title_label.expanded)
+            self.assertTrue(panel.memory_view.title_label.expanded)
+
+            pcfg.module.llm_translate_summary_memory = True
+            panel.fold_unused_views()
+            self.assertTrue(panel.summary_view.title_label.expanded)
+            # Folding is temporary; the saved preference stays the user's.
+            self.assertTrue(pcfg.expand_llm_page_summary)
 
     def test_empty_project_disables_both_editors(self):
         panel = LLMContextEditor(QWidget(), ProjImgTrans())

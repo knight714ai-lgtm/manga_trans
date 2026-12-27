@@ -330,32 +330,6 @@ class PhotoshopBridgeDialog(QDialog):
         layout.setSpacing(10)
         layout.setContentsMargins(14, 14, 14, 14)
 
-        self.setStyleSheet("""
-            QDialog#PhotoshopBridgeDialog QLabel,
-            QDialog#PhotoshopBridgeDialog QGroupBox {
-                background-color: transparent;
-            }
-            QPushButton#OpenPSBtn {
-                background-color: rgb(30, 147, 229);
-                color: #ffffff;
-                font-weight: bold;
-                border: 1px solid rgb(25, 125, 195);
-                border-radius: 4px;
-                font-size: 13px;
-            }
-            QPushButton#OpenPSBtn:hover {
-                background-color: rgb(45, 160, 245);
-            }
-            QPushButton#OpenPSBtn:pressed {
-                background-color: rgb(20, 120, 190);
-            }
-            QPushButton#OpenPSBtn:disabled {
-                background-color: rgba(30, 147, 229, 60);
-                color: rgba(255, 255, 255, 120);
-                border: 1px solid transparent;
-            }
-        """)
-
         # 1. Status Group
         status_group = QGroupBox(self.tr("Photoshop Integration Status"))
         status_group.setObjectName("PSStatusGroup")

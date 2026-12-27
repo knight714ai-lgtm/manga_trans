@@ -33,7 +33,7 @@ class SliderHandle(QWidget):
     def __init__(self, parent: QSlider):
         super().__init__(parent=parent)
         self.setFixedSize(22, 22)
-        self._radius = 5
+        self._radius = 4
         self.radiusAni = QPropertyAnimation(self, b'radius', self)
         self.radiusAni.setDuration(100)
 
@@ -47,17 +47,17 @@ class SliderHandle(QWidget):
         self.update()
 
     def enterEvent(self, e):
-        self._startAni(6)
-
-    def leaveEvent(self, e):
         self._startAni(5)
 
-    def mousePressEvent(self, e):
+    def leaveEvent(self, e):
         self._startAni(4)
+
+    def mousePressEvent(self, e):
+        self._startAni(3)
         self.pressed.emit()
 
     def mouseReleaseEvent(self, e):
-        self._startAni(6)
+        self._startAni(5)
         self.released.emit()
 
     def _startAni(self, radius):
@@ -74,7 +74,7 @@ class SliderHandle(QWidget):
         # draw outer circle
         painter.setPen(borderColor())
         painter.setBrush(widgetBackgroundColor())
-        painter.drawEllipse(self.rect().adjusted(1, 1, -1, -1))
+        painter.drawEllipse(self.rect().adjusted(3, 3, -3, -3))
 
         # draw innert circle
         painter.setPen(Qt.PenStyle.NoPen)

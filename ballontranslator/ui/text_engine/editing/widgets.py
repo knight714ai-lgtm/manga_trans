@@ -8,6 +8,7 @@ from qtpy.QtGui import QContextMenuEvent, QIntValidator, QColor, QFocusEvent, QI
 import numpy as np
 
 from ...custom_widget import ScrollBar, Widget, SeparatorWidget
+from ...custom_widget.helper import setStyleProperty, themeColor
 from ..item import TextBlock
 from .context_menu import create_text_edit_context_menu
 from ballontranslator.utils.config import pcfg
@@ -18,9 +19,8 @@ from ...spellcheck import (
 )
 
 
-STYLE_TRANSPAIR_CHECKED = "background-color: rgba(30, 147, 229, 20%);"
-STYLE_TRANSPAIR_BOTTOM = "border-width: 5px; border-bottom-style: solid; border-color: rgb(30, 147, 229);"
-STYLE_TRANSPAIR_TOP = "border-width: 5px; border-top-style: solid; border-color: rgb(30, 147, 229);"
+STYLE_TRANSPAIR_BOTTOM = "border-width: 4px; border-radius: 0px; border-bottom-style: solid; border-color: {};"
+STYLE_TRANSPAIR_TOP = "border-width: 4px; border-radius: 0px; border-top-style: solid; border-color: {};"
 
 
 class FloatingSuggestionLabel(QWidget):
@@ -509,7 +509,7 @@ class SourceTextEdit(QTextEdit):
                 se = QGraphicsDropShadowEffect()
                 se.setBlurRadius(12)
                 se.setOffset(0, 0)
-                se.setColor(QColor(30, 147, 229))
+                se.setColor(themeColor())
                 self.setGraphicsEffect(se)
             else:
                 self.setGraphicsEffect(None)
@@ -715,6 +715,8 @@ class RowIndexLabel(QStackedWidget):
         self.lineedit.focus_out.connect(self.on_lineedit_focusout)
 
         self.show_label = QLabel(self)
+        self.show_label.setObjectName('RowIndexText')
+        self.show_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.text = self.show_label.text
 
         self.addWidget(self.show_label)
@@ -790,11 +792,11 @@ class TransPairWidget(Widget):
         vlayout.addWidget(self.e_source)
         vlayout.addWidget(self.e_trans)
         vlayout.addWidget(SeparatorWidget(self))
-        spacing = 7
+        spacing = 6
         vlayout.setSpacing(spacing)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setContentsMargins(0, 0, 0, 0)
-        vlayout.setContentsMargins(0, spacing, spacing, spacing)
+        vlayout.setContentsMargins(0, spacing, spacing, 0)
 
         hlayout = QHBoxLayout(self)
         hlayout.addWidget(self.idx_label)
@@ -838,10 +840,7 @@ class TransPairWidget(Widget):
         """
         if self.checked != checked:
             self.checked = checked
-            if checked:
-                self.setStyleSheet('TransPairWidget{' + f'{STYLE_TRANSPAIR_CHECKED}' + '}')
-            else:
-                self.setStyleSheet("")
+            setStyleProperty(self, 'pairChecked', checked)
 
     def update_checkstate_by_mousevent(self, e: QMouseEvent):
         if e.button() == Qt.MouseButton.LeftButton:
@@ -947,13 +946,12 @@ class TextEditListScrollArea(QScrollArea):
             style = STYLE_TRANSPAIR_BOTTOM
         else:
             style = STYLE_TRANSPAIR_TOP
-        if clear_style:
-            style = ""
         pw = self.pairwidget_list[pos]
-        if pw.checked:
-            style += STYLE_TRANSPAIR_CHECKED
-        style = "TransPairWidget{" + style + "}"
-        pw.setStyleSheet(style)
+        if clear_style:
+            pw.setStyleSheet("")
+        else:
+            style = style.format(themeColor().name())
+            pw.setStyleSheet("TransPairWidget{" + style + "}")
     
     def clearDrag(self):
         self.drag_to_pos = -1

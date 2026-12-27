@@ -32,7 +32,7 @@ from ballontranslator.utils.text_effects import (
 
 from ... import shared_widget as SW
 from ...custom_widget import PanelArea
-from ...misc import themed_icon_path
+from ...misc import set_themed_icon, themed_icon_path
 from .cards import (
     AlphaMaskCard,
     EffectNumericControl,
@@ -134,9 +134,7 @@ class TextEffectPanel(PanelArea):
 
         self.mask_brush_button = QToolButton(self.scrollContent)
         self.mask_brush_button.setObjectName('TextEffectBrushButton')
-        self.mask_brush_button.setIcon(
-            QIcon(themed_icon_path('text-effect-alpha-mask.svg'))
-        )
+        set_themed_icon(self.mask_brush_button, 'text-effect-alpha-mask.svg')
         self.mask_brush_button.setIconSize(QSize(16, 16))
         self.mask_brush_button.setFixedSize(26, 26)
         self.mask_brush_button.setCheckable(True)
@@ -153,9 +151,7 @@ class TextEffectPanel(PanelArea):
 
         self.hollow_toggle_button = QToolButton(self.scrollContent)
         self.hollow_toggle_button.setObjectName('TextEffectHollowButton')
-        self.hollow_toggle_button.setIcon(
-            QIcon(themed_icon_path('text-effect-hollow.svg'))
-        )
+        set_themed_icon(self.hollow_toggle_button, 'text-effect-hollow.svg')
         self.hollow_toggle_button.setIconSize(QSize(16, 16))
         self.hollow_toggle_button.setFixedSize(26, 26)
         self.hollow_toggle_button.setCheckable(True)

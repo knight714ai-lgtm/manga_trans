@@ -1289,6 +1289,17 @@ class SceneTextManager(QObject):
                 self.formatpanel.on_active_textstyle_label_changed()
             else:
                 self.formatpanel.set_active_format(fontformat)
+            style_name = fontformat._style_name
+            if style_name:
+                self.canvas.toast.show_message(
+                    self.tr('Applied "{style}" to {count} text box(es).').format(
+                        style=style_name, count=len(selected_blks),
+                    )
+                )
+        else:
+            self.canvas.toast.show_message(
+                self.tr('Select a text box on the page first, then apply a style.')
+            )
 
     def on_transwidget_selection_changed(self) -> None:
         editing_item = self.canvas.editing_textblkitem

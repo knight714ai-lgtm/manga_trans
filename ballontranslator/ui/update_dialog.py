@@ -15,6 +15,8 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from .custom_widget import themeColor
+
 HTML_IMAGE_PATTERN = re.compile(r'<img\b[^>]*/?>', re.IGNORECASE | re.DOTALL)
 MARKDOWN_IMAGE_PATTERN = re.compile(
     r'!\[[^\]]*\]\([^)]*\)',
@@ -175,7 +177,7 @@ class UpdateReleaseDialog(QDialog):
         version.setObjectName('UpdateReleaseVersion')
         if version_url:
             latest_text = (
-                f'<a style="color: rgb(30, 147, 229); text-decoration: none;" '
+                f'<a style="color: {themeColor().name()}; text-decoration: none;" '
                 f'href="{version_url}">{latest_version}</a>'
             )
         else:
@@ -212,7 +214,7 @@ class UpdateReleaseDialog(QDialog):
         )
         sponsor_link_text = self.tr('sponsoring this project')
         sponsor_link = (
-            f'<a style="color: rgb(30, 147, 229); text-decoration: none;" '
+            f'<a style="color: {themeColor().name()}; text-decoration: none;" '
             f'href="{sponsor_url}">{sponsor_link_text}</a>'
         )
         sponsor_message = QLabel(surface)
@@ -257,7 +259,7 @@ class UpdateReleaseDialog(QDialog):
         self.release_notes.document().setDocumentMargin(0)
         self.release_notes.document().setIndentWidth(RELEASE_LIST_INDENT_WIDTH)
         self.release_notes.document().setDefaultStyleSheet(
-            'a { color: rgb(30, 147, 229); text-decoration: none; }'
+            f'a {{ color: {themeColor().name()}; text-decoration: none; }}'
         )
         self.release_notes.document().documentLayout().documentSizeChanged.connect(
             self._resize_release_notes

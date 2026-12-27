@@ -1,8 +1,8 @@
 from typing import Any, List, Optional
 
-from qtpy.QtWidgets import QApplication, QMenu, QMessageBox, QStackedLayout, QGraphicsDropShadowEffect, QLineEdit, QSizePolicy, QHBoxLayout, QVBoxLayout, QPushButton, QLabel
+from qtpy.QtWidgets import QApplication, QMenu, QMessageBox, QLineEdit, QSizePolicy, QHBoxLayout, QPushButton, QLabel
 from qtpy.QtCore import QEvent, QMimeData, QPoint, Signal, Qt, QRectF
-from qtpy.QtGui import QDrag, QFontMetrics, QColor, QPixmap, QPainter, QContextMenuEvent, QMouseEvent
+from qtpy.QtGui import QDrag, QFontMetrics, QColor, QPen, QPixmap, QPainter, QContextMenuEvent, QMouseEvent
 
 
 from ballontranslator.utils.fontformat import FontFormat
@@ -15,7 +15,8 @@ from ballontranslator.utils.config import save_text_styles, text_styles
 from ballontranslator.utils import config as C
 from ..font_family import qfont_with_family
 from ...custom_widget import PanelArea, Widget, FlowLayout
-from ...misc import themed_icon_url
+from ...custom_widget.helper import setStyleProperty
+from ... import shared_widget as SW
 
 
 def _drop_event_position(event: Any) -> QPoint:
@@ -23,18 +24,6 @@ def _drop_event_position(event: Any) -> QPoint:
     if callable(position):
         return position().toPoint()
     return event.pos()
-
-
-class ArrowLeftButton(QPushButton):
-    pass
-
-
-class ArrowRightButton(QPushButton):
-    pass
-
-
-class DeleteStyleButton(QPushButton):
-    pass
 
 
 class StyleLabel(QLineEdit):
@@ -45,7 +34,7 @@ class StyleLabel(QLineEdit):
         super().__init__(parent=parent)
 
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setStyleSheet("background-color: rgba(0, 0, 0, 0); border: none")
+        self.setStyleSheet("background-color: rgba(0, 0, 0, 0); border: none; padding: 0px")
         self.setTextMargins(0, 0, 0, 0)
         self.setContentsMargins(0, 0, 0, 0)
 
@@ -74,8 +63,8 @@ class StyleLabel(QLineEdit):
 class TextStyleLabel(Widget):
 
     text_style_mime_type = 'application/x-ballonstranslator-text-style'
-    style_name_edited = Signal()
-    delete_btn_clicked = Signal()
+    SWATCH_SIZE = 14
+    clicked = Signal()
     stylelabel_activated = Signal(bool)
     apply_fontfmt = Signal(FontFormat)
 
@@ -101,63 +90,40 @@ class TextStyleLabel(Widget):
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
 
         self.setToolTip(
-            self.tr('Click to set as Global format. Double click to edit name. Drag to reorder.')
+            self.tr('Click to apply to the selected text boxes. With nothing selected, it becomes the default format of new text.')
             + '\n' + self.tr('On the text canvas, 1-9 and 0 apply the first 10 styles to the selected text blocks.')
+            + '\n' + self.tr('Right-click to update, rename or delete. Drag to reorder.')
         )
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
-        BTN_SIZE = 14
-        self.colorw = colorw = QLabel(parent=self)
+        self.colorw = QLabel(parent=self)
         self.colorw.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.colorw.setStyleSheet("border-radius: 7px; border: none; background-color: rgba(0, 0, 0, 0);")
-        d = int(BTN_SIZE * 2)
-        self.colorw.setFixedSize(d, d)
-        
-        self.apply_btn = ArrowLeftButton(parent=self)
-        self.apply_btn.setFixedSize(d, BTN_SIZE)
-        self.apply_btn.setToolTip(self.tr('Apply Text Style'))
-        self.apply_btn.clicked.connect(self.on_applybtn_clicked)
-        self.update_btn = ArrowRightButton(parent=self)
-        self.update_btn.setFixedSize(d, BTN_SIZE)
-        self.update_btn.clicked.connect(self.on_updatebtn_clicked)
-        self.update_btn.setToolTip(self.tr('Update from active style'))
-        applyw = Widget(parent=self)
-        applyw.setStyleSheet("border-radius: 7px; border: none")
-        applylayout = QVBoxLayout(applyw)
-        applylayout.setSpacing(0)
-        applylayout.setContentsMargins(0, 0, 0, 0)
-        applylayout.addWidget(self.apply_btn)
-        applylayout.addWidget(self.update_btn)
+        self.colorw.setFixedSize(self.SWATCH_SIZE + 8, 28)
 
-        self.leftstack = QStackedLayout()
-        self.leftstack.setContentsMargins(0, 0, 0, 0)
-        self.leftstack.addWidget(colorw)
-        self.leftstack.addWidget(applyw)
+        self.shortcut_label = QLabel(parent=self)
+        self.shortcut_label.setObjectName('TextStyleShortcut')
+        self.shortcut_label.hide()
 
-        self.delete_btn = DeleteStyleButton(parent=self)
-        dsize = BTN_SIZE // 3 * 2
-        self.delete_btn.setFixedSize(dsize, dsize)
-        self.delete_btn.setToolTip(self.tr("Delete Style"))
-        self.delete_btn.clicked.connect(self.on_delete_btn_clicked)
-        self.delete_btn.setStyleSheet("border: none")
-        
         hlayout = QHBoxLayout(self)
-        hlayout.setContentsMargins(0, 0, 3, 0)
-        hlayout.setSpacing(0)
-        hlayout.addLayout(self.leftstack)
+        hlayout.setContentsMargins(3, 0, 7, 0)
+        hlayout.setSpacing(2)
+        hlayout.addWidget(self.colorw)
         hlayout.addWidget(self.stylelabel)
-        hlayout.addWidget(self.delete_btn)
+        hlayout.addWidget(self.shortcut_label)
 
         self.updatePreview()
 
-    def on_delete_btn_clicked(self, *args, **kwargs):
-        self.delete_btn_clicked.emit()
+    def set_shortcut(self, index: int) -> None:
+        """Show the digit that applies the style at this position."""
+        self.shortcut_label.setText(str((index + 1) % 10))
+        self.shortcut_label.setVisible(index < 10)
 
-    def on_updatebtn_clicked(self, *args, **kwargs):
-        self.update_style()
-
-    def on_applybtn_clicked(self, *args, **kwargs):
+    def apply(self) -> None:
         self.apply_fontfmt.emit(self.fontfmt)
+
+    def toggle_active(self) -> None:
+        self.setActive(not self.active)
+        self.stylelabel_activated.emit(self.active)
 
     def update_style(self, fontfmt: FontFormat = None):
         if fontfmt is None:
@@ -180,10 +146,7 @@ class TextStyleLabel(Widget):
             
     def setActive(self, active: bool):
         self.active = active
-        if active:
-            self.setStyleSheet("border: 2px solid rgb(30, 147, 229)")
-        else:
-            self.setStyleSheet("")
+        setStyleProperty(self, 'styleActive', active)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -191,9 +154,7 @@ class TextStyleLabel(Widget):
             if self._double_clicked:
                 self._double_clicked = False
             else:
-                active = not self.active
-                self.setActive(active)
-                self.stylelabel_activated.emit(active)
+                self.clicked.emit()
         return super().mouseReleaseEvent(event)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
@@ -226,9 +187,11 @@ class TextStyleLabel(Widget):
         )
         self.stylelabel.setFont(font)
 
-        d = int(self.colorw.width() * 0.66)
+        d = self.SWATCH_SIZE
         radius = d / 2
-        pixmap = QPixmap(d, d)
+        ratio = self.devicePixelRatioF()
+        pixmap = QPixmap(round(d * ratio), round(d * ratio))
+        pixmap.setDevicePixelRatio(ratio)
         pixmap.fill(Qt.GlobalColor.transparent)
 
         painter = QPainter(pixmap)
@@ -251,16 +214,21 @@ class TextStyleLabel(Widget):
         color = QColor(r, g, b, 255)
         painter.setBrush(color)
         painter.drawRoundedRect(draw_rect, draw_radius, draw_radius)
+        # Black or white text must stay visible on a panel of the same color.
+        painter.setOpacity(1.0)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(128, 134, 146, 150), 1))
+        painter.drawEllipse(QRectF(0.5, 0.5, d - 1, d - 1))
         painter.end()
         self.colorw.setPixmap(pixmap)
 
         self.stylelabel.resizeToContent()
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        # The first click already acted; its second release must not undo it.
         self._double_clicked = True
-        self.startEdit()
         return super().mouseDoubleClickEvent(event)
-    
+
     def startEdit(self, select_all=False):
         self.stylelabel.setEnabled(True)
         self.stylelabel.setFocus()
@@ -268,31 +236,6 @@ class TextStyleLabel(Widget):
         if select_all:
             self.stylelabel.selectAll()
 
-    def setHoverEffect(self, hover: bool):
-        try:
-            if hover:
-                se = QGraphicsDropShadowEffect()
-                se.setBlurRadius(6)
-                se.setOffset(0, 0)
-                se.setColor(QColor(30, 147, 229))
-                self.setGraphicsEffect(se)
-            else:
-                self.setGraphicsEffect(None)
-        except RuntimeError:
-            pass
-
-    def enterEvent(self, event) -> None:
-        self.setHoverEffect(True)
-        self.leftstack.setCurrentIndex(1)
-        self.delete_btn.setStyleSheet(f"image: url({themed_icon_url('titlebar_close.svg')}); border: none")
-        return super().enterEvent(event)
-    
-    def leaveEvent(self, event) -> None:
-        self.setHoverEffect(False)
-        self.leftstack.setCurrentIndex(0)
-        self.delete_btn.setStyleSheet("image: \"none\"; border: none")
-        return super().leaveEvent(event)
-    
     def on_style_name_edited(self):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.stylelabel.setEnabled(False)
@@ -304,8 +247,6 @@ class TextStyleLabel(Widget):
         if self.active and self.active_stylename_edited is not None:
             self.active_stylename_edited.emit()
 
-        self._double_clicked = False
-
 
 class TextAreaStyleButton(QPushButton):
     pass
@@ -313,7 +254,6 @@ class TextAreaStyleButton(QPushButton):
 
 class TextStylePresetPanel(PanelArea):
 
-    entered = False
     active_text_style_label_changed = Signal()
     apply_fontfmt = Signal(FontFormat)
     active_stylename_edited = Signal()
@@ -332,13 +272,7 @@ class TextStylePresetPanel(PanelArea):
         self.new_btn.setToolTip(self.tr("New Text Style"))
         self.new_btn.clicked.connect(self.on_newbtn_clicked)
 
-        self.clear_btn = TextAreaStyleButton()
-        self.clear_btn.setObjectName("ClearTextStyleButton")
-        self.clear_btn.setToolTip(self.tr("Remove All"))
-        self.clear_btn.clicked.connect(self.on_clearbtn_clicked)
-
         self.flayout.addWidget(self.new_btn)
-        self.flayout.addWidget(self.clear_btn)
         self.setContentLayout(self.flayout)
         self.scrollContent.setAcceptDrops(True)
         self.scrollContent.installEventFilter(self)
@@ -357,7 +291,7 @@ class TextStylePresetPanel(PanelArea):
             self.clearStyles()
 
     def count(self):
-        return self.flayout.count() - 2
+        return self.flayout.count() - 1
     
     def isEmpty(self):
         return self.count() < 1
@@ -372,6 +306,7 @@ class TextStylePresetPanel(PanelArea):
         textstylelabel = TextStyleLabel(preset_name, active_stylename_edited=self.active_stylename_edited)
         self._connect_style_label(textstylelabel)
         self.flayout.insertWidget(self.count(), textstylelabel)
+        self._sync_shortcuts()
         text_styles.append(textstylelabel.fontfmt)
         save_text_styles()
         return textstylelabel
@@ -384,35 +319,6 @@ class TextStylePresetPanel(PanelArea):
         self.resizeToContent()
         return super().resizeEvent(e)
     
-    def showNewBtn(self):
-        if not self.new_btn.isVisible():
-            self.new_btn.show()
-            self.clear_btn.show()
-            self.resizeToContent()
-
-    def hideNewBtn(self):
-        if self.new_btn.isVisible():
-            self.new_btn.hide()
-            self.clear_btn.hide()
-            self.resizeToContent()
-
-    def updateNewBtnVisibility(self):
-        if self.isEmpty() or self.entered:
-            self.showNewBtn()
-        else:
-            self.hideNewBtn()
-
-    def enterEvent(self, event) -> None:
-        self.entered = True
-        self.showNewBtn()
-        return super().enterEvent(event)
-    
-    def leaveEvent(self, event) -> None:
-        self.entered = False
-        if not self.isEmpty():
-            self.hideNewBtn()
-        return super().leaveEvent(event)
-
     def _clear_styles(self):
         self.active_text_style_label = None
         for _ in range(self.count()):
@@ -429,7 +335,7 @@ class TextStylePresetPanel(PanelArea):
         self.flayout.insertWidget(self.count(), textstylelabel)
 
     def _connect_style_label(self, textstylelabel: TextStyleLabel) -> None:
-        textstylelabel.delete_btn_clicked.connect(self.on_deletebtn_clicked)
+        textstylelabel.clicked.connect(self.on_stylelabel_clicked)
         textstylelabel.stylelabel_activated.connect(self.on_stylelabel_activated)
         textstylelabel.apply_fontfmt.connect(self.apply_fontfmt)
 
@@ -440,7 +346,11 @@ class TextStylePresetPanel(PanelArea):
         pipeline runs use for new text.
         """
         if 0 <= index < self.count():
-            self.flayout.itemAt(index).widget().on_applybtn_clicked()
+            self.flayout.itemAt(index).widget().apply()
+
+    def _sync_shortcuts(self) -> None:
+        for index in range(self.count()):
+            self.flayout.itemAt(index).widget().set_shortcut(index)
 
     def _moveStyleLabelToIndex(self, source_index: int, target_index: int) -> None:
         if not 0 <= source_index < self.count():
@@ -452,6 +362,7 @@ class TextStylePresetPanel(PanelArea):
         # Preserve the existing QLayoutItem wrapper while the native drag ends.
         self.flayout.moveItem(source_index, target_index)
         text_styles.insert(target_index, text_styles.pop(source_index))
+        self._sync_shortcuts()
         self.resizeToContent()
         save_text_styles()
 
@@ -505,9 +416,16 @@ class TextStylePresetPanel(PanelArea):
             insert_index -= 1
         self._moveStyleLabelToIndex(source_index, insert_index)
 
-    def on_deletebtn_clicked(self):
-        w: TextStyleLabel = self.sender()
-        self.removeStyleLabel(w)
+    @staticmethod
+    def _has_selected_text() -> bool:
+        return SW.canvas is not None and bool(SW.canvas.selected_text_items())
+
+    def on_stylelabel_clicked(self) -> None:
+        label: TextStyleLabel = self.sender()
+        if self._has_selected_text():
+            label.apply()
+        else:
+            label.toggle_active()
 
     def on_stylelabel_activated(self, active: bool):
         if self.active_text_style_label is not None:
@@ -521,9 +439,9 @@ class TextStylePresetPanel(PanelArea):
         if self.isEmpty():
             return
         self._clear_styles()
-        self.updateNewBtnVisibility()
         text_styles.clear()
         save_text_styles()
+        self.resizeToContent()
 
     def removeStyleLabel(self, w: TextStyleLabel):
         for i, item in enumerate(self.flayout._items):
@@ -534,7 +452,7 @@ class TextStylePresetPanel(PanelArea):
                     self.active_text_style_label_changed.emit()
                 self.flayout.takeAt(i)
                 self.flayout.update()
-                self.updateNewBtnVisibility()
+                self._sync_shortcuts()
                 text_styles.pop(i)
                 save_text_styles()
                 w.deleteLater()
@@ -545,39 +463,51 @@ class TextStylePresetPanel(PanelArea):
         assert self.isEmpty()
         for style in styles:
             self._add_style_label(style)
-        if not self.isEmpty():
-            self.new_btn.hide()
-            self.clear_btn.hide()
-            self.resizeToContent()
+        self._sync_shortcuts()
+        self.resizeToContent()
 
     def setStyles(self, styles: List[FontFormat], save_styles = False):
         self._clear_styles()
         for style in styles:
             self._add_style_label(style)
         
-        self.updateNewBtnVisibility()
+        self._sync_shortcuts()
         self.resizeToContent()
         if save_styles:
             save_text_styles()
 
+    def _style_label_at(self, global_pos: QPoint) -> Optional[TextStyleLabel]:
+        for index in range(self.count()):
+            label = self.flayout.itemAt(index).widget()
+            if label.rect().contains(label.mapFromGlobal(global_pos)):
+                return label
+        return None
+
     def contextMenuEvent(self, e: QContextMenuEvent):
-        menu = QMenu()
-
-        new_act = menu.addAction(self.tr('New Text Style'))
-        removeall_act = menu.addAction(self.tr('Remove all'))
+        menu = QMenu(self)
+        handlers = {}
+        label = self._style_label_at(e.globalPos())
+        if label is not None:
+            apply_act = menu.addAction(self.tr('Apply to selected text boxes'))
+            apply_act.setEnabled(self._has_selected_text())
+            handlers[apply_act] = label.apply
+            default_act = menu.addAction(self.tr('Use as default for new text'))
+            default_act.setCheckable(True)
+            default_act.setChecked(label.active)
+            handlers[default_act] = label.toggle_active
+            menu.addSeparator()
+            handlers[menu.addAction(self.tr('Update from current format'))] = label.update_style
+            handlers[menu.addAction(self.tr('Rename'))] = lambda: label.startEdit(select_all=True)
+            handlers[menu.addAction(self.tr('Delete Style'))] = lambda: self.removeStyleLabel(label)
+            menu.addSeparator()
+        handlers[menu.addAction(self.tr('New Text Style'))] = self.on_newbtn_clicked
+        handlers[menu.addAction(self.tr('Remove all'))] = self.on_clearbtn_clicked
         menu.addSeparator()
-        import_act = menu.addAction(self.tr('Import Text Styles'))
-        export_act = menu.addAction(self.tr('Export Text Styles'))
-        
-        rst = menu.exec_(e.globalPos())
-
-        if rst == new_act:
-            self.on_newbtn_clicked()
-        elif rst == removeall_act:
-            self.on_clearbtn_clicked()
-        elif rst == import_act:
-            self.import_style.emit()
-        elif rst == export_act:
-            self.export_style.emit()
-
-        return super().contextMenuEvent(e)
+        handlers[menu.addAction(self.tr('Import Text Styles'))] = self.import_style.emit
+        handlers[menu.addAction(self.tr('Export Text Styles'))] = self.export_style.emit
+        try:
+            handler = handlers.get(menu.exec_(e.globalPos()))
+        finally:
+            menu.deleteLater()
+        if handler is not None:
+            handler()

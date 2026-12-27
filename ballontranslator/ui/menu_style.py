@@ -116,7 +116,7 @@ class _DropDownItemDelegate(QStyledItemDelegate):
             option.widget,
         )
         if is_highlighted:
-            painter.fillRect(option.rect, QColor(30, 147, 229, 51))
+            painter.fillRect(option.rect, QColor(*shared.ACCENT_COLOR, 51))
 
 
 def _windows_menu_mask(rect):

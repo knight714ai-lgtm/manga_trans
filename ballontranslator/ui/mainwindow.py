@@ -7,9 +7,9 @@ from functools import partial
 import time
 
 from tqdm import tqdm
-from qtpy.QtWidgets import QAction, QFileDialog, QMenu, QHBoxLayout, QVBoxLayout, QApplication, QStackedWidget, QSplitter, QListWidget, QShortcut, QListWidgetItem, QMessageBox, QTextEdit, QPlainTextEdit, QDialog, QWidget, QColorDialog, QToolTip
-from qtpy.QtCore import Qt, QPoint, QSize, QEvent, Signal, QTimer
-from qtpy.QtGui import QContextMenuEvent, QTextCursor, QGuiApplication, QIcon, QCloseEvent, QKeySequence, QPainter, QClipboard, QColor
+from qtpy.QtWidgets import QAction, QFileDialog, QHBoxLayout, QVBoxLayout, QApplication, QStackedWidget, QSplitter, QShortcut, QListWidgetItem, QMessageBox, QTextEdit, QPlainTextEdit, QDialog, QWidget, QColorDialog, QToolTip
+from qtpy.QtCore import Qt, QPoint, QSize, QEvent, Signal, QTimer, QUrl
+from qtpy.QtGui import QTextCursor, QGuiApplication, QIcon, QCloseEvent, QKeySequence, QPainter, QClipboard, QColor, QDesktopServices
 
 from ballontranslator.utils.logger import logger as LOGGER
 from ballontranslator.utils.text_processing import is_cjk, is_untranslated
@@ -25,7 +25,7 @@ from ballontranslator.utils import shared
 from ballontranslator.utils.io_utils import IMG_EXT, text_is_empty
 from ballontranslator.utils.message import create_error_dialog, create_info_dialog
 from ballontranslator.modules import GET_VALID_TEXTDETECTORS, GET_VALID_INPAINTERS, GET_VALID_TRANSLATORS, GET_VALID_OCR
-from .misc import parse_stylesheet, set_html_family, QKEY
+from .misc import parse_stylesheet, refresh_themed_icons, set_html_family, QKEY
 from ballontranslator.utils.config import (
     FontFormat,
     ProgramConfig,
@@ -42,6 +42,7 @@ from .configpanel import ConfigPanel
 from .module_manager import ModuleManager
 from .text_engine.editing.widgets import SourceTextEdit, TransTextEdit
 from .drawingpanel import DrawingPanel
+from .empty_canvas_hint import EmptyCanvasHint
 from .text_engine.editing.manager import (
     PasteSrcItemsCommand,
     SceneTextManager,
@@ -51,6 +52,7 @@ from .text_engine.editing.manager import (
 )
 from .mainwindowbars import TitleBar, LeftBar, BottomBar
 from .menu_style import install_app_style_filters
+from .page_list import PageListView
 from .io_thread import ImgSaveThread, ImportDocThread, ExportDocThread
 from .update_thread import UpdateCheckThread
 from .font_change_detection import FontChangeDetector
@@ -58,7 +60,7 @@ from .font_refresh import FontRefreshController
 from .update_dialog import UpdateReleaseDialog
 from .run_pipeline_dialog import RunPipelineDialog
 from .shortcut_dialog import ShortcutDialog
-from .custom_widget import ScrollBar, Widget, ViewWidget
+from .custom_widget import Widget, ViewWidget
 from .global_search_widget import GlobalSearchWidget
 from .llm_context_editor import LLMContextEditor
 from .text_engine.editing.commands import GlobalRepalceAllCommand
@@ -92,42 +94,6 @@ def _current_custom_colors() -> List[str]:
         for index in range(QColorDialog.customCount())
     ]
 
-
-class PageListView(QListWidget):
-
-    reveal_file = Signal()
-    rerun_page = Signal()
-
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
-        self.setIconSize(QSize(shared.PAGELIST_THUMBNAIL_SIZE, shared.PAGELIST_THUMBNAIL_SIZE))
-        self.scrollbar_h = ScrollBar(
-            Qt.Orientation.Horizontal, self, fadeout=True
-        )
-        # QListWidget only calculates horizontal overflow with this policy.
-        self.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAsNeeded
-        )
-        self.horizontalScrollBar().hide()
-        self.scrollbar_v = ScrollBar(
-            Qt.Orientation.Vertical, self, fadeout=True
-        )
-
-    def contextMenuEvent(self, e: QContextMenuEvent):
-        menu = QMenu()
-        rerun_act = menu.addAction(self.tr('Re-run This Page'))
-        rerun_act.setEnabled(self.currentItem() is not None)
-        reveal_act = menu.addAction(self.tr('Reveal in File Explorer'))
-        rst = menu.exec_(e.globalPos())
-
-        if rst is None:
-            pass
-        elif rst == rerun_act:
-            self.rerun_page.emit()
-        elif rst == reveal_act:
-            self.reveal_file.emit()
-
-        return super().contextMenuEvent(e)
 
 mainwindow_cls = Widget if shared.HEADLESS else FramelessWindow
 
@@ -280,6 +246,7 @@ class MainWindow(mainwindow_cls):
         self.leftBar.open_dir.connect(self.OpenProj)
         self.leftBar.open_json_proj.connect(self.openJsonProj)
         self.leftBar.save_proj.connect(self.manual_save)
+        self.leftBar.open_result_dir.connect(self.on_open_result_dir)
         self.leftBar.export_doc.connect(self.on_export_doc)
         self.leftBar.import_doc.connect(self.on_import_doc)
         self.leftBar.export_src_txt.connect(self._on_export_src_txt)
@@ -292,6 +259,7 @@ class MainWindow(mainwindow_cls):
         self.pageList.setObjectName('PageListArea')
         self.pageList.reveal_file.connect(self.on_reveal_file)
         self.pageList.rerun_page.connect(self.on_rerun_page)
+        self.pageList.project = self.imgtrans_proj
         self.pageList.currentItemChanged.connect(self.pageListCurrentItemChanged)
 
         self.leftStackWidget = QStackedWidget(self)
@@ -344,8 +312,20 @@ class MainWindow(mainwindow_cls):
         self.canvas.run_blktrans.connect(self.on_run_blktrans)
         self.canvas.translate_missing.connect(self.on_translate_missing)
         self.canvas.drop_open_folder.connect(self.dropOpenDir)
+        self.canvas.scalefactor_changed.connect(self.on_canvas_scale_changed)
+        zoom_control = self.bottomBar.zoom_control
+        zoom_control.zoom_out_button.clicked.connect(self.canvas.scaleDown)
+        zoom_control.zoom_in_button.clicked.connect(self.canvas.scaleUp)
+        zoom_control.fit_height_action.triggered.connect(self.canvas.fit_page_height)
+        zoom_control.fit_width_action.triggered.connect(self.canvas.fit_page_width)
+        zoom_control.actual_size_action.triggered.connect(self.canvas.show_actual_size)
+        self.titleBar.prevPageButton.clicked.connect(self.on_prev_page_clicked)
+        self.titleBar.nextPageButton.clicked.connect(self.on_next_page_clicked)
         self.canvas.copy_src_signal.connect(self.on_copy_src)
         self.canvas.paste_src_signal.connect(self.on_paste_src)
+        self.emptyCanvasHint = EmptyCanvasHint(self.canvas.gv)
+        self.emptyCanvasHint.open_requested.connect(self.leftBar.onOpenFolder)
+        self.emptyCanvasHint.recent_requested.connect(self.on_open_recent_requested)
 
         self.bottomBar.originalSlider.valueChanged.connect(self.canvas.setOriginalTransparencyBySlider)
         self.bottomBar.editingLayerSlider.valueChanged.connect(self.canvas.setEditingLayerOpacityBySlider)
@@ -919,10 +899,27 @@ class MainWindow(mainwindow_cls):
                 QListWidgetItem(QIcon(osp.join(self.imgtrans_proj.directory, imgname)), imgname)
         for imgname in self.imgtrans_proj.pages:
             lstitem =  item_func(imgname)
+            lstitem.setToolTip(imgname)
             self.pageList.addItem(lstitem)
             if imgname == self.imgtrans_proj.current_img:
                 self.pageList.setCurrentItem(lstitem)
+        is_empty = self.imgtrans_proj.is_empty
+        self.emptyCanvasHint.set_recent(self.leftBar.recent_proj_list)
+        self.emptyCanvasHint.setVisible(is_empty)
+        self.titleBar.prevPageButton.setHidden(is_empty)
+        self.titleBar.nextPageButton.setHidden(is_empty)
+        for scrollbar in (self.canvas.gv.scrollbar_h, self.canvas.gv.scrollbar_v):
+            scrollbar.setForceHidden(is_empty)
         self.llmContextEditor.set_project(self.imgtrans_proj)
+        self.llmContextEditor.fold_unused_views()
+
+    def on_open_recent_requested(self, path: str) -> None:
+        self.leftBar.open_recent(path)
+        if path not in self.leftBar.recent_proj_list:
+            self.emptyCanvasHint.set_recent(self.leftBar.recent_proj_list)
+            self.canvas.toast.show_message(
+                self.tr('That comic is no longer there, so it was removed from the list.')
+            )
 
     def _set_left_panel_content(
         self,
@@ -1224,6 +1221,15 @@ class MainWindow(mainwindow_cls):
         # Typing in the canvas must not be interrupted by a stray wheel step.
         if self.canvas.editing_textblkitem is None:
             self._turn_page(step, wrap=False)
+
+    def on_prev_page_clicked(self) -> None:
+        self._turn_page(-1)
+
+    def on_next_page_clicked(self) -> None:
+        self._turn_page(1)
+
+    def on_canvas_scale_changed(self) -> None:
+        self.bottomBar.zoom_control.set_scale(self.canvas.scale_factor)
 
     def _turn_page(self, step: int, wrap: bool = True) -> None:
         index = self.pageList.currentIndex()
@@ -1813,7 +1819,17 @@ class MainWindow(mainwindow_cls):
     def manual_save(self) -> None:
         if self.imgtrans_proj.directory is not None:
             LOGGER.debug('Manually saving...')
-            self.saveCurrentPage(update_scene_text=True, save_proj=True, restore_interface=True, save_rst_only=False)
+            if self.saveCurrentPage(update_scene_text=True, save_proj=True, restore_interface=True, save_rst_only=False):
+                self.canvas.toast.show_message(self.tr('Project saved.'))
+
+    def on_open_result_dir(self) -> None:
+        if self.imgtrans_proj.is_empty:
+            return
+        result_dir = self.imgtrans_proj.result_dir()
+        if osp.isdir(result_dir):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(result_dir))
+        else:
+            self.canvas.toast.show_message(self.tr('This comic has no finished pages yet.'))
 
     def _prepare_result_dir(self) -> str:
         try:
@@ -2212,6 +2228,8 @@ class MainWindow(mainwindow_cls):
     def on_imgtrans_pipeline_finished(self) -> None:
         self.backup_blkstyles.clear()
         self._run_imgtrans_wo_textstyle_update = False
+        # Without a model stage, the worker still describes the run before this one.
+        used_models = not (self._render_only or pcfg.module.all_stages_disabled())
         self._render_only = False
         self._render_global_format = None
         if pcfg.module.empty_runcache and not shared.HEADLESS:
@@ -2227,6 +2245,27 @@ class MainWindow(mainwindow_cls):
                 self.app.quit()
             else:
                 self.run_next_dir()
+            return
+        self.pageList.viewport().update()
+        manager = self.module_manager
+        if used_models and manager.imgtrans_thread.isStopRequested():
+            message = self.tr('Stopped. Finished pages were saved.')
+        elif used_models and (
+            manager.failed_read_pages()
+            or manager.failed_translation_pages()
+            or manager.failed_inpaint_pages()
+            or manager.missing_translation_pages()
+        ):
+            message = self.tr('Finished, but some pages need another look.')
+        else:
+            message = self.tr('All selected pages are finished.')
+        self.canvas.toast.show_message(
+            message,
+            self.tr('Open result folder'),
+            self.on_open_result_dir,
+        )
+        # Flash the taskbar entry when a long run ends in the background.
+        self.app.alert(self)
 
     def postprocess_translations(self, blk_list: List[TextBlock]) -> None:
         if not is_cjk(pcfg.module.translate_target):
@@ -2417,6 +2456,9 @@ class MainWindow(mainwindow_cls):
             # sources; clearing one must not hide unsaved changes in the other.
             self.canvas.setProjSaveState(True)
             return
+        if not unsaved:
+            # Saved blocks may have gained or lost translations.
+            self.pageList.viewport().update()
         save_state = self.tr('unsaved') if unsaved else self.tr('saved')
         self.titleBar.setTitleContent(save_state=save_state)
 
@@ -2560,6 +2602,7 @@ class MainWindow(mainwindow_cls):
                     except (TypeError, RuntimeError):
                         pass
             dialog.deleteLater()
+        self.llmContextEditor.fold_unused_views()
 
         if result == RunPipelineDialog.CONTINUE:
             self._run_imgtrans_wo_textstyle_update = False
@@ -2933,6 +2976,8 @@ class MainWindow(mainwindow_cls):
     def on_darkmode_triggered(self):
         pcfg.darkmode = self.titleBar.darkModeAction.isChecked()
         self.resetStyleSheet()
+        refresh_themed_icons(self)
+        self.emptyCanvasHint.refresh_icon()
         self.save_config()
 
     def on_copy_src(self):
@@ -3178,6 +3223,7 @@ class MainWindow(mainwindow_cls):
             widget.view_hide_btn_clicked.connect(self.on_hide_view_widget)
             widget.setVisible(visible)
         self._sync_llm_context_editor_visibility()
+        self.llmContextEditor.fold_unused_views()
 
     def register_view_widget(self, widget: ViewWidget):
         assert widget.config_name not in shared.config_name_to_view_widget

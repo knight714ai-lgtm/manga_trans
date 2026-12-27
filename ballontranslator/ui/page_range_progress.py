@@ -15,9 +15,6 @@ from .icon_rendering import render_svg_pixmap
 from .misc import themed_icon_path
 
 
-_ACCENT_COLOR = QColor(30, 147, 229)
-
-
 class PageRangeSpinBox(QSpinBox):
     """Compact page selector with horizontal SVG step chevrons.
 
@@ -65,7 +62,7 @@ class PageRangeSpinBox(QSpinBox):
             ('up', up_rect, 'chevron-up.svg'),
         ):
             if self._hover_button == name and self.isEnabled():
-                hover = QColor(_ACCENT_COLOR)
+                hover = themeColor()
                 hover.setAlpha(32)
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(hover)
@@ -273,7 +270,7 @@ class PageProgressRangeBar(QWidget):
             painter.save()
             painter.setClipPath(clip_path)
             segment_width = track.width() / self.page_count
-            selection = QColor(_ACCENT_COLOR)
+            selection = themeColor()
             selection.setAlpha(38)
             selection_rect = self._selection_rect(track)
             painter.fillRect(selection_rect, selection)
@@ -286,7 +283,7 @@ class PageProgressRangeBar(QWidget):
                     segment_width + 0.5,
                     track.height(),
                 )
-                painter.fillRect(segment, _ACCENT_COLOR)
+                painter.fillRect(segment, themeColor())
             painter.restore()
 
             for index in {self.start_index, self.end_index}:
@@ -345,7 +342,7 @@ class PageProgressRangeBar(QWidget):
         page_index = self.hover_page_index
         x = self._page_x(page_index)
         if draw_line:
-            line_color = QColor(_ACCENT_COLOR)
+            line_color = themeColor()
             line_color.setAlpha(190)
             painter.setPen(QPen(line_color, 1))
             painter.drawLine(
@@ -514,7 +511,7 @@ class PageRangeProgressWidget(QWidget):
         finished_count = self.range_bar.finished_count
         self.progress_label.setText(
             f'{self.tr("progress")} '
-            f'<span style="color: rgb(30, 147, 229);">{finished_count}</span>'
+            f'<span style="color: {themeColor().name()};">{finished_count}</span>'
             f'/{self.range_bar.page_count}'
         )
 

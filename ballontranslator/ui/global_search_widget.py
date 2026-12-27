@@ -339,6 +339,7 @@ class GlobalSearchWidget(Widget):
         self.regex_toggle.clicked.connect(self.on_regex_clicked)
 
         self.range_combobox = QComboBox(self)
+        self.range_combobox.setObjectName('SearchRangeComboBox')
         self.range_combobox.addItems([self.tr('Translation'), self.tr('Source'), self.tr('All')])
         self.range_combobox.currentIndexChanged.connect(self.on_range_changed)
         self.range_label = QLabel(self)

@@ -2,7 +2,8 @@ import cv2, re, json, os
 from pathlib import Path
 import numpy as np
 import os.path as osp
-from qtpy.QtGui import QPixmap,  QColor, QImage, QTextDocument, QTextCursor
+from qtpy.QtGui import QIcon, QPixmap,  QColor, QImage, QTextDocument, QTextCursor
+from qtpy.QtWidgets import QAbstractButton, QWidget
 from qtpy.QtCore import Qt, QPointF
 
 from ballontranslator.utils.config import pcfg
@@ -143,13 +144,19 @@ def hex2rgb(h: str):  # rgb order (PIL)
 
 THEMED_ICON_CACHE_DIR = osp.join(shared.cache_dir, 'icons')
 
-LIGHTFILL_ACTIVE = "fill=\"#697187\""
-LIGHTFILL = "fill=\"#b3b6bf\""
-DARKFILL_ACTIVE = "fill=\"#96a4cd\""
-DARKFILL = "fill=\"#697186\""
-
-ICONREVERSE_DICT_LIGHT2DARK = {LIGHTFILL_ACTIVE: DARKFILL_ACTIVE, LIGHTFILL: DARKFILL}
-ICONREVERSE_DICT_DARK2LIGHT = {DARKFILL_ACTIVE: LIGHTFILL_ACTIVE, DARKFILL: LIGHTFILL}
+# Icons are drawn in these source colors and recolored per theme.
+ICON_COLOR_TOKENS = {
+    '#697187': '@iconColor',
+    '#96a4cd': '@iconColor',
+    '#424242': '@iconColor',
+    '#555560': '@iconColor',
+    '#b3b6bf': '@iconMutedColor',
+    '#697186': '@iconMutedColor',
+    '#c5c9d3': '@disabledColor',
+    '#1e93e5': '@accentTextColor',
+    '#1a6fd0': '@accentColor',
+}
+ICON_COLOR_PATTERN = re.compile(r'((?:fill|stroke)=")(#[0-9a-fA-F]{6})(?=")')
 THEMED_ICON_LIST = []
 THEMED_ICON_READY = set()
 STYLESHEET_ICON_PATTERN = re.compile(r'url\((["\']?)(?:resources/)?icons/([^)"\']+)\1\)')
@@ -181,19 +188,18 @@ def ensure_themed_icons(theme: str):
     cache_dir = _themed_icon_cache_dir(theme)
     os.makedirs(cache_dir, exist_ok=True)
 
-    if theme == 'eva-dark':
-        pattern = re.compile(re.escape(LIGHTFILL) + '|' + re.escape(LIGHTFILL_ACTIVE))
-        rep_dict = ICONREVERSE_DICT_LIGHT2DARK
-    else:
-        pattern = re.compile(re.escape(DARKFILL) + '|' + re.escape(DARKFILL_ACTIVE))
-        rep_dict = ICONREVERSE_DICT_DARK2LIGHT
+    theme_colors = load_theme(theme)
+
+    def themed_color(match: re.Match) -> str:
+        token = ICON_COLOR_TOKENS.get(match.group(2).lower())
+        return match.group(1) + theme_colors.get(token, match.group(2))
 
     icon_dir = shared.ICON_DIR
     for filename in _list_svg_icons():
         src_path = osp.join(icon_dir, filename)
         cache_path = osp.join(cache_dir, filename)
         with open(src_path, "r", encoding="utf-8") as f:
-            svg_content = pattern.sub(lambda m: rep_dict[m.group()], f.read())
+            svg_content = ICON_COLOR_PATTERN.sub(themed_color, f.read())
         if osp.exists(cache_path):
             with open(cache_path, "r", encoding="utf-8") as f:
                 if f.read() == svg_content:
@@ -207,6 +213,18 @@ def themed_icon_path(filename: str, theme: str = None) -> str:
     ensure_themed_icons(theme)
     return osp.join(_themed_icon_cache_dir(theme), filename)
 
+def set_themed_icon(button: QAbstractButton, filename: str) -> None:
+    """Show a themed icon that `refresh_themed_icons` can redraw later."""
+    button.setProperty('themedIcon', filename)
+    button.setIcon(QIcon(themed_icon_path(filename)))
+
+def refresh_themed_icons(root: QWidget) -> None:
+    """Give long-lived buttons the icon colors of the active theme."""
+    for button in root.findChildren(QAbstractButton):
+        filename = button.property('themedIcon')
+        if filename:
+            set_themed_icon(button, filename)
+
 def themed_icon_url(filename: str, theme: str = None) -> str:
     return '"' + Path(themed_icon_path(filename, theme)).as_posix().replace('"', '\\"') + '"'
 
@@ -219,14 +237,16 @@ def _replace_stylesheet_icon_url(matched, theme: str) -> str:
         return f'url({themed_icon_url(filename, theme)})'
     return f'url({icon_url(filename)})'
 
+def load_theme(theme: str = '') -> Dict[str, str]:
+    """Return the color tokens of ``theme``, or of the first one if unknown."""
+    with open(shared.THEME_PATH, 'r', encoding='utf8') as f:
+        themes: Dict[str, Dict[str, str]] = json.load(f)
+    return themes.get(theme) or next(iter(themes.values()))
+
 def parse_stylesheet(theme: str = '') -> str:
     with open(shared.STYLESHEET_PATH, "r", encoding='utf-8') as f:
         stylesheet = f.read()
-    with open(shared.THEME_PATH, 'r', encoding='utf8') as f:
-        theme_dict: Dict = json.loads(f.read())
-    if not theme or theme not in theme_dict:
-        theme = list(theme_dict.keys())[0]
-    tgt_theme: Dict = theme_dict[theme]
+    tgt_theme = load_theme(theme)
 
     ensure_themed_icons(theme)
     stylesheet = STYLESHEET_ICON_PATTERN.sub(lambda m: _replace_stylesheet_icon_url(m, theme), stylesheet)
@@ -235,6 +255,7 @@ def parse_stylesheet(theme: str = '') -> str:
     shared.SLIDERHANDLE_COLOR = hex2rgb(tgt_theme['@sliderHandleColor'])
     shared.BORDER_COLOR = hex2rgb(tgt_theme['@borderColor'])
     shared.WIDGET_BACKGROUND_COLOR = hex2rgb(tgt_theme['@widgetBackgroundColor'])
+    shared.ACCENT_COLOR = hex2rgb(tgt_theme['@accentColor'])
     for key, val in tgt_theme.items():
         stylesheet = stylesheet.replace(key, val)
     return stylesheet

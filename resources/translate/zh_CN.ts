@@ -196,6 +196,51 @@
         <source>Lettering layer opacity</source>
         <translation type="vanished">嵌字层不透明度</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="641"/>
+        <source>Draw</source>
+        <translation>绘图</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="645"/>
+        <source>Text</source>
+        <translation>文字</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="649"/>
+        <source>Edit boxes</source>
+        <translation>文本框</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="670"/>
+        <source>Editing layer</source>
+        <translation>编辑层</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="671"/>
+        <source>Original</source>
+        <translation>原图</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="697"/>
+        <source>Detect</source>
+        <translation>检测</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="697"/>
+        <source>Read</source>
+        <translation>识别</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="697"/>
+        <source>Erase</source>
+        <translation>去字</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="697"/>
+        <source>Translate</source>
+        <translation>翻译</translation>
+    </message>
 </context>
 <context>
     <name>BubbleShapeControl</name>
@@ -1315,11 +1360,6 @@ Delete：删除选中的锚点。Escape：取消当前拖动。</translation>
         <translation>按住 Ctrl 累积笔画，松开后执行修复。</translation>
     </message>
     <message>
-        <location filename="../../ballontranslator/ui/drawingpanel.py" line="766"/>
-        <source>Shape Fill: left-drag to fill, right-drag to erase</source>
-        <translation>形状填充：左键拖动填充，右键拖动擦除</translation>
-    </message>
-    <message>
         <location filename="../../ballontranslator/ui/drawingpanel.py" line="1542"/>
         <location filename="../../ballontranslator/ui/drawingpanel.py" line="767"/>
         <source>Shape Fill</source>
@@ -1338,6 +1378,51 @@ Delete：删除选中的锚点。Escape：取消当前拖动。</translation>
     <message>
         <source>Mask Transparency</source>
         <translation type="vanished">掩膜透明度</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/drawingpanel.py" line="729"/>
+        <source>Move</source>
+        <translation>移动</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/drawingpanel.py" line="736"/>
+        <source>Erase text</source>
+        <translation>去字笔</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/drawingpanel.py" line="750"/>
+        <source>Erase box</source>
+        <translation>框选去字</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/drawingpanel.py" line="769"/>
+        <source>Pen</source>
+        <translation>画笔</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/drawingpanel.py" line="730"/>
+        <source>Drag to move the page. Pick another tool to change the picture.</source>
+        <translation>拖动可移动页面。要修改画面时，请选择其他工具。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/drawingpanel.py" line="737"/>
+        <source>Brush over leftover text. It is erased and the artwork behind it is filled in.</source>
+        <translation>涂过没清干净的文字，会自动擦除并补回后面的画面。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/drawingpanel.py" line="751"/>
+        <source>Drag a box around text to erase it all at once.</source>
+        <translation>拖出一个框把文字围起来，一次擦除框内的文字。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/drawingpanel.py" line="770"/>
+        <source>Left-drag to paint with a color. Right-drag to remove what you painted.</source>
+        <translation>按住左键拖动上色，按住右键拖动可擦掉画上的颜色。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/drawingpanel.py" line="787"/>
+        <source>Left-drag to draw a filled shape. Right-drag to remove it.</source>
+        <translation>按住左键拖动画出填色形状，按住右键拖动可擦掉。</translation>
     </message>
 </context>
 <context>
@@ -1492,6 +1577,29 @@ Delete：删除选中的锚点。Escape：取消当前拖动。</translation>
         <location filename="../../ballontranslator/ui/text_engine/formatting/panel.py" line="229"/>
         <source>Under / Left</source>
         <translation>下方 / 左侧</translation>
+    </message>
+</context>
+<context>
+    <name>EmptyCanvasHint</name>
+    <message>
+        <location filename="../../ballontranslator/ui/empty_canvas_hint.py" line="19"/>
+        <source>No comic is open</source>
+        <translation>还没有打开漫画</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/empty_canvas_hint.py" line="21"/>
+        <source>Drop a folder of images here, or choose one.</source>
+        <translation>把漫画图片文件夹拖到这里，或选择一个文件夹。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/empty_canvas_hint.py" line="23"/>
+        <source>Open folder</source>
+        <translation>打开文件夹</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/empty_canvas_hint.py" line="45"/>
+        <source>Recently opened</source>
+        <translation>最近打开</translation>
     </message>
 </context>
 <context>
@@ -1701,7 +1809,7 @@ Drag anchors and handles; double-click the curve to add an anchor.</source>
     <message>
         <location filename="../../ballontranslator/ui/text_engine/formatting/panel.py" line="979"/>
         <source>Global Font Format</source>
-        <translation>全局字体格式</translation>
+        <translation>默认文字格式</translation>
     </message>
     <message>
         <location filename="../../ballontranslator/ui/text_engine/formatting/panel.py" line="989"/>
@@ -1811,6 +1919,21 @@ Drag anchors and handles; double-click the curve to add an anchor.</source>
     <message>
         <source>Effect</source>
         <translation type="vanished">特效</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/text_engine/formatting/panel.py" line="1588"/>
+        <source>New text will now use &quot;{style}&quot;.</source>
+        <translation>之后新增的文字会使用“{style}”。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/text_engine/formatting/panel.py" line="1714"/>
+        <source>Text box {number} selected</source>
+        <translation>已选取文本框 {number}</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/text_engine/formatting/panel.py" line="1696"/>
+        <source>{count} text boxes selected</source>
+        <translation>已选取 {count} 个文本框</translation>
     </message>
 </context>
 <context>
@@ -3045,6 +3168,31 @@ Drag anchors and handles; double-click the curve to add an anchor.</source>
         <source>Export soure text as markdown</source>
         <translation type="vanished">原文导出为 Markdown</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="160"/>
+        <source>Open</source>
+        <translation>打开</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="118"/>
+        <source>Pages</source>
+        <translation>页面</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="124"/>
+        <source>Search</source>
+        <translation>搜索</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="128"/>
+        <source>Settings</source>
+        <translation>设置</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="175"/>
+        <source>Open result folder</source>
+        <translation>打开输出文件夹</translation>
+    </message>
 </context>
 <context>
     <name>MainWindow</name>
@@ -3499,6 +3647,41 @@ Their translations are unchanged. Use &quot;OCR and translate&quot; to read the 
 Try again, or type the translation yourself.</source>
         <translation>仍有 {count} 个文本框是空白或仍是原文。
 请再试一次，或自行输入译文。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="2244"/>
+        <source>Open result folder</source>
+        <translation>打开输出文件夹</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="1824"/>
+        <source>This comic has no finished pages yet.</source>
+        <translation>这本漫画还没有输出成品。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="2241"/>
+        <source>Stopped. Finished pages were saved.</source>
+        <translation>已停止，做完的页面都已保存。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="2243"/>
+        <source>All selected pages are finished.</source>
+        <translation>选择的页面全部处理完成。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="1815"/>
+        <source>Project saved.</source>
+        <translation>已保存。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="2251"/>
+        <source>Finished, but some pages need another look.</source>
+        <translation>处理完成，但有些页面需要再检查。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindow.py" line="921"/>
+        <source>That comic is no longer there, so it was removed from the list.</source>
+        <translation>找不到这本漫画，已从列表中移除。</translation>
     </message>
 </context>
 <context>
@@ -4870,14 +5053,32 @@ Open the page, right-click it in text editing mode, and choose &quot;Translate m
     </message>
 </context>
 <context>
+    <name>PageItemDelegate</name>
+    <message>
+        <location filename="../../ballontranslator/ui/page_list.py" line="180"/>
+        <source>Not translated yet</source>
+        <translation>尚未翻译</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/page_list.py" line="181"/>
+        <source>Some text boxes have no translation</source>
+        <translation>有文本框还没有译文</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/page_list.py" line="182"/>
+        <source>Translated</source>
+        <translation>已翻译</translation>
+    </message>
+</context>
+<context>
     <name>PageListView</name>
     <message>
-        <location filename="../../ballontranslator/ui/mainwindow.py" line="114"/>
+        <location filename="../../ballontranslator/ui/page_list.py" line="162"/>
         <source>Reveal in File Explorer</source>
         <translation>在文件管理器中显示</translation>
     </message>
     <message>
-        <location filename="../../ballontranslator/ui/mainwindow.py" line="116"/>
+        <location filename="../../ballontranslator/ui/page_list.py" line="160"/>
         <source>Re-run This Page</source>
         <translation>重新运行此页</translation>
     </message>
@@ -5923,13 +6124,13 @@ Then restart Photoshop. Explorer will now open the source file and destination l
         <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="696"/>
         <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="611"/>
         <source>OCR</source>
-        <translation>文本识别</translation>
+        <translation>文字识别</translation>
     </message>
     <message>
         <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="697"/>
         <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="621"/>
         <source>Inpainting</source>
-        <translation>图像修复</translation>
+        <translation>去字</translation>
     </message>
     <message>
         <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="698"/>
@@ -6172,6 +6373,69 @@ Then restart Photoshop. Explorer will now open the source file and destination l
         <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="737"/>
         <source>Copy pages outside the range to the result folder unchanged, without using any model. Pages that already have text or a saved result are left alone.</source>
         <translation>将范围外的页面原样保存到结果文件夹，不使用任何模型。已有文字或已有成品的页面不会改动。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="799"/>
+        <source>Keep the text boxes already on the page and only add newly found ones.</source>
+        <translation>保留页面上已有的文本框，只加入新检测到的。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="813"/>
+        <source>Delete text boxes in which no text was recognized.</source>
+        <translation>删除没有识别到任何文字的文本框。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="955"/>
+        <source>Fill plain backgrounds, such as white speech balloons, with one color instead of running the inpainting model. Faster, with the same look.</source>
+        <translation>白色对话框这类纯色背景直接涂满，不动用修复模型。速度更快，效果相同。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="968"/>
+        <source>Only erase inside text boxes, so artwork mistaken for text stays.</source>
+        <translation>只擦除文本框内的文字，避免误擦被当成文字的画面。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="1249"/>
+        <source>&quot;+history&quot; also sends earlier translations, up to the token budget, to keep names consistent.</source>
+        <translation>选“翻译历史”会附上前面的译文（上限为 Token 预算），让名字与语气前后一致。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="1634"/>
+        <source>Redraws and saves every page. Nothing is translated again.</source>
+        <translation>重新绘制并保存每一页，不会重新翻译。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="1225"/>
+        <source>Shows the page picture to the model, so it can tell who is speaking.</source>
+        <translation>把整页图片给模型看，较能判断是谁在说话。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="1228"/>
+        <source>Has the model summarize each page for long stories. Uses more tokens.</source>
+        <translation>让模型替每页写摘要，适合长篇；会多花一些 Token。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="1641"/>
+        <source>Every page is finished. Run would redo the selected pages.</source>
+        <translation>每一页都已完成。按“运行”会把选择的页面重做一次。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="1636"/>
+        <source>Run redoes the selected pages. Continue only does the {count} unfinished page(s).</source>
+        <translation>“运行”会重做选择的页面；“继续”只做还没完成的 {count} 页。</translation>
+    </message>
+</context>
+<context>
+    <name>SceneTextManager</name>
+    <message>
+        <location filename="../../ballontranslator/ui/text_engine/editing/manager.py" line="1301"/>
+        <source>Select a text box on the page first, then apply a style.</source>
+        <translation>请先点选页面上的文本框，再套用样式。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/text_engine/editing/manager.py" line="1295"/>
+        <source>Applied &quot;{style}&quot; to {count} text box(es).</source>
+        <translation>已将“{style}”套用到 {count} 个文本框。</translation>
     </message>
 </context>
 <context>
@@ -7710,33 +7974,19 @@ Then restart Photoshop. Explorer will now open the source file and destination l
 <context>
     <name>TextStyleLabel</name>
     <message>
-        <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="104"/>
-        <source>Click to set as Global format. Double click to edit name. Drag to reorder.</source>
-        <translation>单击设为全局字体格式，双击编辑名称，拖拽可重排</translation>
-    </message>
-    <message>
         <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="105"/>
         <source>On the text canvas, 1-9 and 0 apply the first 10 styles to the selected text blocks.</source>
         <translation>在文字画布上，按 1–9 和 0 可将前 10 个样式应用到选中的文本框。</translation>
     </message>
     <message>
-        <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="118"/>
-        <source>Apply Text Style</source>
-        <translation>应用样式</translation>
+        <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="95"/>
+        <source>Right-click to update, rename or delete. Drag to reorder.</source>
+        <translation>右键可更新、改名或删除；拖动可调整顺序。</translation>
     </message>
     <message>
-        <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="123"/>
-        <source>Update from active style</source>
-        <translation>更新为当前字体样式</translation>
-    </message>
-    <message>
-        <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="140"/>
-        <source>Delete Style</source>
-        <translation>删除</translation>
-    </message>
-    <message>
-        <source>Click to set as Global format. Double click to edit name.</source>
-        <translation type="vanished">单击设为全局字体格式.双击编辑名称.</translation>
+        <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="93"/>
+        <source>Click to apply to the selected text boxes. With nothing selected, it becomes the default format of new text.</source>
+        <translation>点一下套用到选取的文本框；没有选取时，则设为新文字的默认格式。</translation>
     </message>
 </context>
 <context>
@@ -7776,6 +8026,31 @@ Then restart Photoshop. Explorer will now open the source file and destination l
         <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="570"/>
         <source>Export Text Styles</source>
         <translation>导出字体样式</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="491"/>
+        <source>Apply to selected text boxes</source>
+        <translation>套用到选取的文本框</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="494"/>
+        <source>Use as default for new text</source>
+        <translation>设为新文字的默认格式</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="499"/>
+        <source>Update from current format</source>
+        <translation>用目前的格式更新</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="500"/>
+        <source>Rename</source>
+        <translation>重命名</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/text_engine/formatting/presets.py" line="501"/>
+        <source>Delete Style</source>
+        <translation>删除样式</translation>
     </message>
 </context>
 <context>
@@ -8461,6 +8736,39 @@ Then restart Photoshop. Explorer will now open the source file and destination l
         <location filename="../../ballontranslator/ui/spellcheck.py" line="620"/>
         <source>Delete word</source>
         <translation>删除词</translation>
+    </message>
+</context>
+<context>
+    <name>ZoomControl</name>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="107"/>
+        <source>Zoom out</source>
+        <translation>缩小</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="108"/>
+        <source>Zoom in</source>
+        <translation>放大</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="111"/>
+        <source>Page zoom</source>
+        <translation>页面缩放</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="114"/>
+        <source>Fit height</source>
+        <translation>符合高度</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="115"/>
+        <source>Fit width</source>
+        <translation>符合宽度</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="116"/>
+        <source>Actual size (100%)</source>
+        <translation>实际大小（100%）</translation>
     </message>
 </context>
 <context>

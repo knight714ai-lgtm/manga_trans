@@ -701,25 +701,7 @@ class AddWordItemWidget(QWidget):
         self.add_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.add_btn.setAutoDefault(False)
         self.add_btn.setDefault(False)
-        self.add_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #3b3d40;
-                color: #ffffff;
-                border: 1px solid #45474a;
-                border-radius: 4px;
-                padding: 0px;
-                min-width: 26px;
-                max-width: 26px;
-                min-height: 26px;
-                max-height: 26px;
-                font-weight: bold;
-                font-size: 14px;
-            }
-            QPushButton:hover {
-                background-color: #1e93e5;
-                border-color: #1e93e5;
-            }
-        """)
+        self.add_btn.setObjectName('SpellCheckAddWordButton')
         self.add_btn.clicked.connect(self.trigger_add)
 
         layout.addWidget(self.input_field)

@@ -418,10 +418,19 @@ def main():
     app_font = QFont('Microsoft YaHei UI')
     if not app_font.exactMatch() or sys.platform == 'darwin':
         app_font = app.font()
+    # New text blocks keep this default whatever the interface language is.
+    shared.DEFAULT_FONT_FAMILY = app_font.family()
+    if lang == 'zh_TW' and sys.platform != 'darwin':
+        # YaHei draws Traditional Chinese with Simplified glyph shapes, and
+        # JhengHei is faint at interface sizes, so it is only the fallback.
+        for family in ('Noto Sans TC', 'Microsoft JhengHei UI'):
+            traditional_font = QFont(family)
+            if traditional_font.exactMatch():
+                app_font = traditional_font
+                break
     app_font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     app_font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias | QFont.StyleStrategy.NoSubpixelAntialias)
     QGuiApplication.setFont(app_font)
-    shared.DEFAULT_FONT_FAMILY = app_font.family()
     shared.APP_DEFAULT_FONT = app_font.family()
     
     if args.ldpi:

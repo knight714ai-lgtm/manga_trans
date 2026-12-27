@@ -62,7 +62,7 @@ class ExpandLabel(Widget):
                 font.setPointSize(13)
             else:
                 font.setPointSizeF(10)
-            self.setFixedHeight(26)
+            self.setFixedHeight(28)
             self._chevron_size = CHEVRON_SIZE
         elif size_type == 'small':
             if shared.ON_MACOS:
@@ -85,7 +85,7 @@ class ExpandLabel(Widget):
         layout.addWidget(self.arrowlabel)
         layout.addSpacing(3)
         layout.addWidget(self.textlabel)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(6, 0, 2, 0)
         layout.setSpacing(0)
         layout.addStretch(-1)
         layout.addWidget(self.hidelabel)

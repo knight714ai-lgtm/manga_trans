@@ -24,6 +24,7 @@ from .text_engine.shape_control import (
 from .text_engine.transforms.grid_control import TextGridTransformControl
 from .text_engine.transforms.projective_control import TextProjectiveTransformControl
 from .text_engine.effects.alpha_mask_edit_session import TextAlphaMaskEditSession
+from .canvas_toast import CanvasToast
 from .custom_widget import ScrollBar, FadeLabel
 from .image_edit import ImageEditMode, DrawingLayer, StrokeImgItem, PenShape, shape_fill_image, shape_fill_path
 from .page_search_widget import PageSearchWidget
@@ -378,6 +379,7 @@ class Canvas(QGraphicsScene):
         self.scaleFactorLabel.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.scaleFactorLabel.setText('100%')
         self.scaleFactorLabel.gv = self.gv
+        self.toast = CanvasToast(self.gv)
 
         self.txtblkShapeControl = TextBlkShapeControl(self.gv)
         self.txtblkGridControl = TextGridTransformControl()
@@ -536,6 +538,17 @@ class Canvas(QGraphicsScene):
     def scaleBy(self, value: float) -> None:
         self._fit_page_height = False
         self.scaleImage(value)
+
+    def fit_page_width(self) -> None:
+        self._fit_page_height = False
+        width = self.baseLayer.rect().width() * self.scale_factor
+        view_width = self.gv.maximumViewportSize().width()
+        if width > 0 and view_width > 0:
+            self.scaleImage(view_width / width)
+
+    def show_actual_size(self) -> None:
+        self._fit_page_height = False
+        self.scaleImage(1 / self.scale_factor)
 
     def fit_page_height(self) -> None:
         """Scale the page to the view height and keep it there until a manual zoom."""

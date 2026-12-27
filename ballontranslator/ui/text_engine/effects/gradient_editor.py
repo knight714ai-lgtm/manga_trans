@@ -15,7 +15,6 @@ from qtpy.QtCore import (
 )
 from qtpy.QtGui import (
     QColor,
-    QIcon,
     QKeyEvent,
     QMouseEvent,
     QPaintEvent,
@@ -35,7 +34,7 @@ from qtpy.QtWidgets import (
 
 from ballontranslator.utils.text_effects import GradientStop, LinearGradientPaint
 
-from ...misc import themed_icon_path
+from ...misc import set_themed_icon
 from .paint import paint_effect_paint_preview
 from ..transforms.controls import TransformDragLabel
 
@@ -589,7 +588,7 @@ class InlineLinearGradientEditor(QWidget):
 
         self.add_stop_button = QToolButton(self)
         self.add_stop_button.setObjectName('GradientStopActionButton')
-        self.add_stop_button.setIcon(QIcon(themed_icon_path('add.svg')))
+        set_themed_icon(self.add_stop_button, 'add.svg')
         self.add_stop_button.setIconSize(QSize(16, 16))
         self.add_stop_button.setFixedSize(20, 20)
         self.add_stop_button.setToolTip(self.tr('Add Stop'))
@@ -597,9 +596,7 @@ class InlineLinearGradientEditor(QWidget):
         self.add_stop_button.clicked.connect(self._on_add_stop)
         self.remove_stop_button = QToolButton(self)
         self.remove_stop_button.setObjectName('GradientStopActionButton')
-        self.remove_stop_button.setIcon(
-            QIcon(themed_icon_path('titlebar_close.svg'))
-        )
+        set_themed_icon(self.remove_stop_button, 'titlebar_close.svg')
         self.remove_stop_button.setIconSize(QSize(12, 12))
         self.remove_stop_button.setFixedSize(20, 20)
         self.remove_stop_button.setToolTip(self.tr('Remove Stop'))

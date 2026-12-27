@@ -13,6 +13,7 @@ from qtpy.QtCore import (
 from qtpy.QtGui import QMouseEvent, QResizeEvent, QWheelEvent, QColor
 
 
+from .helper import setStyleProperty
 from ballontranslator.utils.shared import CONFIG_FONTSIZE_CONTENT
 from ballontranslator.utils import shared
 
@@ -220,10 +221,7 @@ class TextCheckerLabel(QLabel):
 
     def setCheckState(self, checked: bool):
         self.checked = checked
-        if checked:
-            self.setStyleSheet("QLabel { background-color: rgb(30, 147, 229); color: white; }")
-        else:
-            self.setStyleSheet("")
+        setStyleProperty(self, 'labelChecked', checked)
 
     def isChecked(self):
         return self.checked

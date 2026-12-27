@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from qtpy.QtCore import QSignalBlocker, QTimer, Qt, Signal
-from qtpy.QtGui import QIcon, QPaintEvent, QPainter
+from qtpy.QtGui import QPaintEvent, QPainter
 from qtpy.QtWidgets import QAbstractButton, QLabel, QMessageBox, QPushButton, QHBoxLayout, QLayout, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from ballontranslator.utils.config import pcfg
@@ -14,7 +14,7 @@ from .codex_account import CodexAccountController
 from .codex_sign_in import CodexSignInButton
 from .config_card import ConfigCard
 from .custom_widget import ParamComboBox, RefreshButton, ScrollBar
-from .misc import themed_icon_path
+from .misc import set_themed_icon
 from .module_parse_widgets import ParamWidget
 
 
@@ -124,7 +124,7 @@ class CodexSettingsPanel(QWidget):
              self.tr('Delete image model and its combinations'), self.deleteCurrentImageModel),
         ):
             button.setObjectName(name)
-            button.setIcon(QIcon(themed_icon_path(icon)))
+            set_themed_icon(button, icon)
             button.setToolTip(title)
             button.setAccessibleName(title)
             button.setFixedSize(16, 16)

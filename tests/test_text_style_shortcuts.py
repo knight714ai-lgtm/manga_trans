@@ -123,6 +123,24 @@ class TextStyleShortcutTests(unittest.TestCase):
         self.assertTrue(active_label.active)
         self.assertEqual(self.panel.formatpanel.global_format, global_format)
 
+    def test_clicking_a_style_with_a_selection_only_changes_the_selection(self) -> None:
+        global_format = self.panel.formatpanel.global_format.deepcopy()
+        label = self.styles.flayout.itemAt(2).widget()
+        QTest.mouseClick(label, Qt.MouseButton.LeftButton)
+        self.assertEqual(self.items[0].fontformat.font_size, 26)
+        self.assertEqual(self.items[1].fontformat.font_size, 16)
+        self.assertEqual(self.panel.formatpanel.global_format, global_format)
+        self.assertIsNone(self.styles.active_text_style_label)
+
+    def test_clicking_a_style_without_a_selection_sets_the_default_for_new_text(self) -> None:
+        self.canvas.clearSelection()
+        self.manager._update_selection_panels([])
+        label = self.styles.flayout.itemAt(2).widget()
+        QTest.mouseClick(label, Qt.MouseButton.LeftButton)
+        self.assertIs(self.styles.active_text_style_label, label)
+        self.assertEqual(self.panel.formatpanel.global_format.font_size, 26)
+        self.assertEqual([item.fontformat.font_size for item in self.items], [16, 16])
+
     def test_shortcuts_follow_reorder_removal_and_reload(self) -> None:
         with patch.object(presets, 'save_text_styles'):
             self.styles._moveStyleLabelToIndex(10, 0)
