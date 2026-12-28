@@ -55,7 +55,7 @@ goto :show_stdout_stderr
 
 :launch
 "%PYTHON%" -m ballontranslator %*
-pause
+if not defined BALLOONTRANS_NO_PAUSE pause
 exit /b
 
 
@@ -81,4 +81,5 @@ type tmp\stderr.txt
 
 echo.
 echo Launch unsuccessful. Exiting.
-pause
+if not defined BALLOONTRANS_NO_PAUSE pause
+exit /b 1
