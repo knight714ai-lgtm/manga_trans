@@ -19,7 +19,7 @@ from ballontranslator.utils.imgproc_utils import (
 from ballontranslator.utils.textblock_mask import canny_flood, connected_canny_flood, region_mask
 from ballontranslator.utils.logger import logger
 from .cursor import magic_wand_cursor
-from .funcmaps import get_maskseg_method
+from .funcmaps import segment_text
 from .module_manager import ModuleManager
 from .module_tool_button import ModuleSelectionMenu, ModuleSelectionToolButton
 from .llm_modality import LLM_MODALITY_IMAGE
@@ -1583,7 +1583,7 @@ class DrawingPanel(Widget):
         request = self.rect_inpaint_dict
         x1, y1, x2, y2 = request['inpaint_rect']
         use_mask = self.rectPanel.use_mask_checker.isChecked()
-        method = get_maskseg_method() if use_mask else region_mask
+        method = segment_text if use_mask else region_mask
         self.inpaint_mask_array, balloon_mask, info = method(
             request['img'], mask=self.canvas.imgtrans_proj.mask_array[y1:y2, x1:x2],
         )

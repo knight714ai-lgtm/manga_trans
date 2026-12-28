@@ -326,7 +326,7 @@ class PipelineRunTests(unittest.TestCase):
                 self.manager.imgtrans_pipeline_finished.connect(page_run_finished)
                 thread.finish_blktrans.connect(lambda *_: events.append(inpaint.called))
                 thread.clearStopRequest()
-                with patch.object(module_manager, 'get_maskseg_method', return_value=lambda im, mask: (mask, None, None)):
+                with patch.object(module_manager, 'segment_text', side_effect=lambda im, mask, box: (mask, None, None)):
                     thread.job = lambda: thread._blktrans_pipeline(blocks, 2, [0], page_key='1.png')
                     thread.run()
                 thread.finish_blktrans.disconnect()

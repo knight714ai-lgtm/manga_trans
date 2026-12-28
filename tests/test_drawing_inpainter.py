@@ -219,7 +219,7 @@ class DrawingInpainterTest(unittest.TestCase):
         self.panel.rectTool.click()
         self.panel.rectPanel.use_mask_checker.setChecked(False)
         self.panel.rectPanel.autoChecker.setChecked(True)
-        with patch('ballontranslator.ui.drawingpanel.get_maskseg_method', side_effect=AssertionError('No segmentation')), \
+        with patch('ballontranslator.ui.drawingpanel.segment_text', side_effect=AssertionError('No segmentation')), \
                 patch.object(self.panel, 'runInpaint') as auto_run:
             self.panel.on_end_create_rect(QRectF(1, 1, 5, 5), 0)
         request = self.panel.rect_inpaint_dict

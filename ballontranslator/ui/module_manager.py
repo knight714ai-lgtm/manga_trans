@@ -9,7 +9,7 @@ from packaging.requirements import Requirement
 from qtpy.QtCore import QThread, Signal, QObject, QLocale, QTimer
 from qtpy.QtWidgets import QFileDialog, QMessageBox, QCheckBox
 
-from .funcmaps import get_maskseg_method
+from .funcmaps import segment_text
 from .packageinstall_thread import PackageInstallThread
 from .package_manager import create_package_manager
 from .torch_install_dialog import confirm_torch_install_device
@@ -1118,8 +1118,13 @@ class ImgtransThread(QThread):
                     xyxy = np.array(xyxy, dtype=np.int64)
                     x1, y1, x2, y2 = xyxy.astype(np.int64)
                     im = np.copy(to_inpaint[y1: y2, x1: x2])
-                    maskseg_method = region_mask if cfg_module.inpainter == LLM_INPAINT_KEY else get_maskseg_method()
-                    inpaint_mask_array, ballon_mask, bub_dict = maskseg_method(im, mask=tgt_mask[y1: y2, x1: x2])
+                    region_msk = tgt_mask[y1: y2, x1: x2]
+                    if cfg_module.inpainter == LLM_INPAINT_KEY:
+                        inpaint_mask_array, _, _ = region_mask(im, region_msk)
+                    else:
+                        inpaint_mask_array, _, _ = segment_text(
+                            im, region_msk, box=(ox1 - x1, oy1 - y1, ox2 - x1, oy2 - y1),
+                        )
                     mask = self.post_process_mask(inpaint_mask_array)
                     if mask.sum() > 0:
                         try:

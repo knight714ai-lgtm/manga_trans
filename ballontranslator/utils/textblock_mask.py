@@ -1,6 +1,6 @@
 import cv2
 import numpy as np
-from typing import Tuple
+from typing import Optional, Sequence, Tuple
 from .imgproc_utils import draw_connected_labels
 from .stroke_width_calculator import strokewidth_check
 
@@ -355,6 +355,127 @@ def connected_canny_flood(img, show_process=False, inpaint_sdthresh=10, apply_st
                 "need_inpaint": need_inpaint}
     
     return mask, ballon_mask, bub_dict
+
+
+# Outlines are drawn in proportion to the text; the cap spares the art around
+# oversized titles and sound effects.
+OUTLINE_FONT_RATIO = 0.25
+MAX_OUTLINE_WIDTH = 40
+OUTLINE_COLOR_TOLERANCE = 14
+
+
+def cover_outline(img: np.ndarray, mask: np.ndarray, font_size: float) -> Optional[np.ndarray]:
+    """Grow a glyph mask over the outline drawn around the text.
+
+    Only pixels of the outline's color that touch the text are added, so nearby
+    artwork stays. Returns ``None`` when that color continues past the reach of
+    an outline: the text is then on a balloon or background of that color.
+
+    >>> img = np.full((60, 60, 3), 128, np.uint8)
+    >>> img[15:45, 20:40] = 255
+    >>> mask = np.zeros((60, 60), np.uint8)
+    >>> mask[20:40, 25:35] = 255
+    >>> covered = cover_outline(img, mask, 24)
+    >>> bool(covered[15:45, 20:40].all()), int(covered[5, 5])
+    (True, 0)
+    >>> cover_outline(np.full_like(img, 255), mask, 24) is None
+    True
+    """
+    glyphs = mask > 0
+    if not glyphs.any():
+        return None
+    reach = int(np.clip(round(font_size * OUTLINE_FONT_RATIO), 6, MAX_OUTLINE_WIDTH))
+    distance = cv2.distanceTransform((~glyphs).astype(np.uint8), cv2.DIST_L2, 5)
+    edge = (distance > 0) & (distance <= 3)
+    inner_edge = glyphs & (cv2.distanceTransform(glyphs.astype(np.uint8), cv2.DIST_L2, 5) <= 3)
+    beyond = (distance > reach) & (distance <= reach + 4)
+    if not edge.any() or not beyond.any():
+        return None
+    pixels = img[..., :3].astype(np.int16)
+    outline, best_share = None, 0.0
+    # The mask may already hide most of the outline, so the common outline colors
+    # need less evidence than one only found next to the text.
+    for color, min_share in (
+        ((255, 255, 255), 0.2), ((0, 0, 0), 0.2), (np.median(pixels[edge], axis=0), 0.5),
+    ):
+        matches = np.abs(pixels - np.asarray(color, dtype=np.int16)).max(axis=2) <= OUTLINE_COLOR_TOLERANCE
+        # Without a rim outside the mask, the color inside is the text's own.
+        rim = matches[edge].mean()
+        share = max(rim, matches[inner_edge].mean()) if rim > 0.03 else 0.0
+        if share >= min_share and share > best_share:
+            outline, best_share = matches, share
+    if outline is None or outline[beyond].mean() > 0.5:
+        return None
+    region = ((outline & (distance <= reach)) | glyphs).astype(np.uint8)
+    _, labels = cv2.connectedComponents(region)
+    touching = np.zeros(labels.max() + 1, dtype=bool)
+    touching[labels[glyphs]] = True
+    # Take the antialiased rim as well; it would tint the inpainted area.
+    return cv2.dilate(touching[labels].astype(np.uint8) * 255, np.ones((7, 7), np.uint8))
+
+
+def _outlined_components(text: np.ndarray, outline: np.ndarray) -> np.ndarray:
+    """Return the components of ``text`` whose border lies next to ``outline``."""
+    kernel = np.ones((3, 3), np.uint8)
+    # Antialiasing separates a glyph from its outline by a pixel or two.
+    near_outline = cv2.dilate(outline, kernel, iterations=3)
+    border = cv2.subtract(text, cv2.erode(text, kernel))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(text, connectivity=8)
+    border_size = np.bincount(labels[border > 0], minlength=count)
+    outlined_size = np.bincount(labels[(border > 0) & (near_outline > 0)], minlength=count)
+    # Artwork of the text's color fills the frame from edge to edge.
+    height, width = text.shape
+    outlined = (
+        (outlined_size >= 0.8 * border_size)
+        & (stats[:, cv2.CC_STAT_AREA] >= 12)
+        & (stats[:, cv2.CC_STAT_WIDTH] < width)
+        & (stats[:, cv2.CC_STAT_HEIGHT] < height)
+    )
+    outlined[0] = False
+    return outlined[labels].astype(np.uint8)
+
+
+def _enclosed_share(inner: np.ndarray, outer: np.ndarray) -> float:
+    """Return how much of ``inner`` lies inside the outer contours of ``outer``."""
+    contours, _ = cv2.findContours(outer, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    filled = cv2.drawContours(np.zeros_like(outer), contours, -1, 1, -1)
+    return float(np.count_nonzero(filled & inner)) / max(1, np.count_nonzero(inner))
+
+
+def outlined_text_mask(img: np.ndarray, box: Sequence[int]) -> Optional[np.ndarray]:
+    """Segment the outlined black or white text in ``box`` with its outline.
+
+    Edge-based segmentation takes such an outline for a small balloon and leaves
+    it behind on artwork. The surroundings of ``box`` tell the two apart. Returns
+    ``None`` when there is no outlined text.
+
+    >>> img = np.full((60, 60, 3), 128, np.uint8)
+    >>> img[15:45, 20:40] = 255
+    >>> img[20:40, 25:35] = 0
+    >>> mask = outlined_text_mask(img, (10, 10, 50, 50))
+    >>> bool(mask[15:45, 20:40].all()), int(mask[5, 5])
+    (True, 0)
+    >>> img[15:45, 20:40] = 128
+    >>> outlined_text_mask(img, (10, 10, 50, 50)) is None
+    True
+    """
+    x1, y1, x2, y2 = box
+    framed = img[y1:y2, x1:x2, :3]
+    dark = (framed.max(axis=2) < 90).astype(np.uint8)
+    light = (framed.min(axis=2) > 225).astype(np.uint8)
+    dark_text = _outlined_components(dark, light)
+    light_text = _outlined_components(light, dark)
+    # The counters of dark text look like light text with a dark outline, so
+    # light text is considered only when nothing light encloses the dark parts.
+    glyphs = dark_text if _enclosed_share(dark_text, light) >= 0.5 else light_text
+    count, _, stats, _ = cv2.connectedComponentsWithStats(glyphs, connectivity=8)
+    if count < 2:
+        return None
+    # Strokes of one character can be separate, so the larger ones give the size.
+    extents = stats[1:, [cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT]].max(axis=1)
+    glyph_mask = np.zeros(img.shape[:2], np.uint8)
+    glyph_mask[y1:y2, x1:x2] = cv2.dilate(glyphs * 255, np.ones((3, 3), np.uint8))
+    return cover_outline(img, glyph_mask, float(np.percentile(extents, 90)))
 
 
 def existing_mask(img, mask: np.ndarray):
