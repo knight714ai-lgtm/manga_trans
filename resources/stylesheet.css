@@ -1235,11 +1235,13 @@ QPushButton#UpdateDialogPrimaryButton:pressed {
 }
 
 QDialog#FontExcludeDialog,
+QDialog#GlossaryLookupDialog,
 QDialog#ShortcutDialog {
     background-color: transparent;
 }
 
 QFrame#FontExcludeSurface,
+QFrame#GlossaryLookupSurface,
 QFrame#ShortcutSurface {
     color: @qwidgetForegroundColor;
     background-color: @qwidgetBackgroundColor;
@@ -1250,6 +1252,9 @@ QFrame#ShortcutSurface {
 QWidget#FontExcludeTitleBar,
 QLabel#FontExcludeTitle,
 QLabel#FontExcludeListTitle,
+QWidget#GlossaryLookupTitleBar,
+QLabel#GlossaryLookupTitle,
+QLabel#GlossaryLookupStatus,
 QWidget#ShortcutTitleBar,
 QLabel#ShortcutTitle,
 QLabel#ShortcutSectionTitle,
@@ -1289,6 +1294,7 @@ QLabel#ModuleParamEmptyLabel {
 }
 
 QLabel#FontExcludeTitle,
+QLabel#GlossaryLookupTitle,
 QLabel#ShortcutTitle {
     font-size: 18px;
     font-weight: bold;
@@ -1300,6 +1306,7 @@ QLabel#ShortcutSectionTitle {
     font-weight: bold;
 }
 
+QLabel#GlossaryLookupStatus,
 QLabel#ShortcutDescription {
     font-size: 13px;
 }
@@ -1313,6 +1320,7 @@ QLabel#ShortcutKey {
     font-size: 12px;
 }
 
+QLineEdit#GlossaryLookupSearch,
 QLineEdit#FontExcludeSearch {
     min-height: 28px;
     max-height: 28px;
@@ -1324,10 +1332,13 @@ QLineEdit#FontExcludeSearch {
     font-size: 13px;
 }
 
+QLineEdit#GlossaryLookupSearch:focus,
 QLineEdit#FontExcludeSearch:focus {
     border: 1px solid @accentColor;
 }
 
+QTableWidget#GlossaryLookupNameTable,
+QListWidget#GlossaryLookupWorkList,
 QListWidget#FontExcludeAvailableList,
 QListWidget#FontExcludeHiddenList {
     padding: 4px;
@@ -1339,6 +1350,7 @@ QListWidget#FontExcludeHiddenList {
     outline: none;
 }
 
+QListWidget#GlossaryLookupWorkList::item,
 QListWidget#FontExcludeAvailableList::item,
 QListWidget#FontExcludeHiddenList::item {
     min-height: 24px;
@@ -1346,15 +1358,50 @@ QListWidget#FontExcludeHiddenList::item {
     border-radius: 4px;
 }
 
+QTableWidget#GlossaryLookupNameTable::item:hover,
+QListWidget#GlossaryLookupWorkList::item:hover,
 QListWidget#FontExcludeAvailableList::item:hover,
 QListWidget#FontExcludeHiddenList::item:hover {
     background-color: @hoverColor;
 }
 
+QListWidget#GlossaryLookupWorkList::item:selected,
 QListWidget#FontExcludeAvailableList::item:selected,
 QListWidget#FontExcludeHiddenList::item:selected {
     color: @onAccentColor;
     background-color: @accentColor;
+}
+
+QTableWidget#GlossaryLookupNameTable::item:selected {
+    color: @qwidgetForegroundColor;
+    background-color: @hoverColor;
+}
+
+QHeaderView#GlossaryLookupNameHeader::section {
+    padding: 4px 6px;
+    color: @qwidgetForegroundColor;
+    background-color: @emptyContentBackgroundColor;
+    border: none;
+    border-bottom: 1px solid @borderColor;
+    font-size: 12px;
+}
+
+QTableWidget#GlossaryLookupNameTable::indicator {
+    width: 13px;
+    height: 13px;
+    border: 1px solid @borderColor;
+    border-radius: 4px;
+    background-color: @transtexteditBackgroundColor;
+}
+
+QTableWidget#GlossaryLookupNameTable::indicator:hover {
+    border: 1px solid @accentColor;
+}
+
+QTableWidget#GlossaryLookupNameTable::indicator:checked {
+    border: 1px solid @accentColor;
+    background-color: @accentColor;
+    image: url(resources/icons/checkbox_checked.svg);
 }
 
 QPushButton#FontExcludeMoveButton {
@@ -1372,6 +1419,7 @@ QPushButton#FontExcludeMoveButton {
 
 QPushButton#FontExcludeMoveButton:hover,
 QPushButton#FontExcludeSecondaryButton:hover,
+QPushButton#GlossaryLookupSecondaryButton:hover,
 QPushButton#FontExcludeLegacyButton:hover {
     border-color: @accentColor;
     background-color: @hoverColor;
@@ -1379,7 +1427,9 @@ QPushButton#FontExcludeLegacyButton:hover {
 
 QPushButton#FontExcludeLegacyButton,
 QPushButton#FontExcludePrimaryButton,
-QPushButton#FontExcludeSecondaryButton {
+QPushButton#FontExcludeSecondaryButton,
+QPushButton#GlossaryLookupPrimaryButton,
+QPushButton#GlossaryLookupSecondaryButton {
     min-height: 28px;
     max-height: 28px;
     padding: 0px 12px;
@@ -1388,24 +1438,35 @@ QPushButton#FontExcludeSecondaryButton {
 }
 
 QPushButton#FontExcludeLegacyButton,
-QPushButton#FontExcludeSecondaryButton {
+QPushButton#FontExcludeSecondaryButton,
+QPushButton#GlossaryLookupSecondaryButton {
     color: @qwidgetForegroundColor;
     background-color: @qwidgetBackgroundColor;
     border: 1px solid @borderColor;
 }
 
+QPushButton#GlossaryLookupPrimaryButton,
 QPushButton#FontExcludePrimaryButton {
     color: @onAccentColor;
     background-color: @accentColor;
     border: 1px solid @accentColor;
 }
 
+QPushButton#GlossaryLookupPrimaryButton:hover,
 QPushButton#FontExcludePrimaryButton:hover {
     background-color: @accentHoverColor;
 }
 
+QPushButton#GlossaryLookupPrimaryButton:pressed,
 QPushButton#FontExcludePrimaryButton:pressed {
     background-color: @accentPressedColor;
+}
+
+QPushButton#GlossaryLookupPrimaryButton:disabled,
+QPushButton#GlossaryLookupSecondaryButton:disabled {
+    color: @disabledColor;
+    background-color: transparent;
+    border: 1px solid @borderColor;
 }
 
 QDialog#RunPipelineDialog {

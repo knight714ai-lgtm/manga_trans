@@ -140,6 +140,9 @@ JSON/TSV/TXT parsing. `Matching` uses case-insensitive literal source matches;
 `All` supplies a stable system message. An empty path disables the glossary;
 unreadable or malformed files and conflicting targets fail explicitly. See the
 [parser tests](../../tests/test_translator_glossary.py) for formats and ordering.
+[`glossary_lookup.py`](../../ballontranslator/modules/context/glossary_lookup.py)
+builds Chinese character-name glossaries from Wikipedia and Bangumi without an
+LLM; it blocks on the network and sends only the typed work title.
 
 ## Failures and extension points
 
@@ -162,7 +165,7 @@ Verify the affected boundaries:
 | --- | --- |
 | Profiles and persistence | `test_llm_profiles.py`, `test_proj_imgtrans_translation_context.py` |
 | Contracts, context, and retries | `test_llm_translation_*.py`, `test_llm_translator.py`, `test_llm_chat.py` |
-| Glossary | `test_translator_glossary.py` |
+| Glossary | `test_translator_glossary.py`, `test_glossary_lookup.py` |
 | Responses and authentication | `test_codex*.py`, `test_openai_responses.py` |
 | Images, masks, and canvas results | `test_llm_inpaint.py`, `test_canvas_inpaint_lifecycle.py` |
 | Profile and drawing selection | `test_llm_profile_widgets.py`, `test_module_selection_menu.py`, `test_drawing_inpainter.py` |

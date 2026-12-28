@@ -158,6 +158,39 @@ def render_glossary(entries: Sequence[GlossaryEntry]) -> str:
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
+def save_text_glossary(
+    path: PathValue,
+    entries: Iterable[GlossaryEntry],
+    comment: str = "",
+) -> None:
+    """Write entries as an editable UTF-8 ``.txt`` glossary, replacing the file.
+
+    Entries that ``load_glossary`` would reject raise before anything is written.
+    """
+
+    lines = ["# {}".format(comment)] if comment else []
+    for entry in entries:
+        source, translation = (
+            " ".join(text.split()) for text in (entry.source, entry.translation)
+        )
+        # "->" lines treat "#" as a note and split at the first arrow.
+        separator = "\t" if "->" in source or "#" in translation else "->"
+        lines.append(source + separator + translation)
+    text = "\n".join(lines) + "\n"
+    normalized_path = normalize_glossary_path(path)
+    _deduplicate_rows(
+        _parse_text_rows(text, normalized_path, ".txt"), normalized_path
+    )
+    try:
+        Path(normalized_path).write_text(text, encoding="utf-8")
+    except OSError as exc:
+        raise GlossaryError(
+            'Could not write glossary "{}": {}.'.format(
+                normalized_path, _os_error_message(exc)
+            )
+        ) from None
+
+
 @lru_cache(maxsize=16)
 def _load_glossary_cached(
     normalized_path: str,

@@ -2124,6 +2124,119 @@ Drag anchors and handles; double-click the curve to add an anchor.</source>
     </message>
 </context>
 <context>
+    <name>GlossaryLookupDialog</name>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="91"/>
+        <source>Get Character Names Online</source>
+        <translation>從網路建立人名詞彙表</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="121"/>
+        <source>Title of the original work, for example 鬼滅の刃</source>
+        <translation>輸入原作名稱，例如：鬼滅の刃</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="125"/>
+        <source>Search</source>
+        <translation>搜尋</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="145"/>
+        <source>Original name</source>
+        <translation>原文</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="145"/>
+        <source>Translated name</source>
+        <translation>譯名</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="160"/>
+        <source>Add a name</source>
+        <translation>新增名字</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="164"/>
+        <source>Save and use</source>
+        <translation>儲存並使用</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="171"/>
+        <source>Only the title you type is sent. Works best for well-known series.</source>
+        <translation>只會送出你輸入的作品名稱。知名作品比較容易查到。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="216"/>
+        <source>The site did not answer. Try again later or choose another result.</source>
+        <translation>網站沒有回應，請稍後再試，或改選其他結果。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="228"/>
+        <source>Searching...</source>
+        <translation>搜尋中…</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="246"/>
+        <source>Click the matching work to get its character names.</source>
+        <translation>點一下正確的作品，就會取得角色名。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="248"/>
+        <source>No matching work was found. Try the Japanese or Chinese title.</source>
+        <translation>找不到相符的作品，請換成日文或中文名稱試試。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="252"/>
+        <source>{sources} did not answer.</source>
+        <translation>{sources} 沒有回應。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="258"/>
+        <source>Wikipedia</source>
+        <translation>維基百科</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="267"/>
+        <source>Getting character names...</source>
+        <translation>正在取得角色名…</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="278"/>
+        <source>This page has no character names that can be read. Choose another result, such as one from Bangumi.</source>
+        <translation>這個頁面沒有可讀取的角色名，請改選其他結果，例如 Bangumi 的。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="286"/>
+        <source>{count} names found. Only ticked names are saved. Very short names start unticked because they also match ordinary words. Double-click a name to correct it.</source>
+        <translation>找到 {count} 個名字，只會儲存有打勾的。太短的名字容易和一般用詞混淆，所以預設不勾。點兩下名字可以修改。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="328"/>
+        <source>Tick at least one name first.</source>
+        <translation>請先勾選至少一個名字。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="336"/>
+        <source>&quot;{name}&quot; has two translations: {first} and {second}. Keep one.</source>
+        <translation>「{name}」有兩種譯名：{first}、{second}，請只留一個。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="346"/>
+        <source>Save Glossary</source>
+        <translation>儲存詞彙表</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="348"/>
+        <source>Glossary Files (*.txt)</source>
+        <translation>詞彙表檔案 (*.txt)</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/glossary_lookup_dialog.py" line="356"/>
+        <source>The glossary could not be saved here.</source>
+        <translation>無法把詞彙表存到這裡。</translation>
+    </message>
+</context>
+<context>
     <name>GlowEffectCard</name>
     <message>
         <location filename="../../ballontranslator/ui/text_engine/effects/cards.py" line="1523"/>
@@ -6710,6 +6823,16 @@ Then restart Photoshop. Explorer will now open the source file and destination l
         <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="764"/>
         <source>Add an outline to translations placed directly on the picture so they stay readable. Text in speech balloons and text that already has an outline are left alone.</source>
         <translation>替直接放在圖上的譯文加上白邊（白字則加黑邊），讓字更清楚。對話框裡的字和已經有加邊的字不會被更動。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="1191"/>
+        <source>Get Character Names Online...</source>
+        <translation>從網路建立人名詞彙表…</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="1195"/>
+        <source>Looks up the characters of a well-known series and saves their Chinese names as a glossary. Uses no translation quota.</source>
+        <translation>查詢知名作品的角色，把中文名存成詞彙表。不會用到翻譯額度。</translation>
     </message>
 </context>
 <context>

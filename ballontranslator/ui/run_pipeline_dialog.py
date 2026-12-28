@@ -39,6 +39,7 @@ from .icon_rendering import render_svg_pixmap
 from .misc import themed_icon_path
 from .module_tool_button import ModuleSelectionToolButton, ModuleSelectionMenu
 from .framelesswindow import DialogCloseButton, FramelessMoveResize
+from .glossary_lookup_dialog import GlossaryLookupDialog
 from .llm_modality import (
     LLM_MODALITY_IMAGE,
     LLM_MODALITY_IMAGE_COLOR,
@@ -1186,6 +1187,17 @@ class RunPipelineDialog(QDialog):
         mode_row.setVisible(self._llm_settings_visible)
         translation_grid.addWidget(glossary_row, 1, 0)
         translation_grid.addWidget(mode_row, 1, 1)
+        self.glossary_lookup_button = QPushButton(
+            self.tr('Get Character Names Online...'), section
+        )
+        self.glossary_lookup_button.setObjectName('RunPipelineSecondaryButton')
+        self.glossary_lookup_button.setAutoDefault(False)
+        self.glossary_lookup_button.setToolTip(self.tr(
+            'Looks up the characters of a well-known series and saves their '
+            'Chinese names as a glossary. Uses no translation quota.'
+        ))
+        self._sync_glossary_lookup_visibility()
+        translation_grid.addWidget(self.glossary_lookup_button, 2, 0, 1, 2)
 
         self.llm_context_header_row = QWidget(section)
         self.llm_context_header_row.setObjectName(
@@ -1251,13 +1263,13 @@ class RunPipelineDialog(QDialog):
         )
         translation_grid.addWidget(
             self.llm_context_header_row,
-            2,
+            3,
             0,
             1,
             2,
         )
-        translation_grid.addWidget(llm_context_row, 4, 0)
-        translation_grid.addWidget(llm_context_budget_row, 4, 1)
+        translation_grid.addWidget(llm_context_row, 5, 0)
+        translation_grid.addWidget(llm_context_budget_row, 5, 1)
         self.llm_context_hint = self._create_hint(
             self.tr(
                 '"+history" also sends earlier translations, up to the token budget, '
@@ -1266,7 +1278,7 @@ class RunPipelineDialog(QDialog):
             section,
         )
         self.llm_context_hint.setVisible(self._llm_settings_visible)
-        translation_grid.addWidget(self.llm_context_hint, 5, 0, 1, 2)
+        translation_grid.addWidget(self.llm_context_hint, 6, 0, 1, 2)
 
         llm_features_row = QWidget(section)
         self.llm_features_row = llm_features_row
@@ -1298,7 +1310,7 @@ class RunPipelineDialog(QDialog):
             'Ignore and replace the current page summary when translating '
             'it again.'
         ))
-        translation_grid.addWidget(llm_features_row, 3, 0, 1, 2)
+        translation_grid.addWidget(llm_features_row, 4, 0, 1, 2)
 
         self.context_row.setVisible(not self._llm_settings_visible)
 
@@ -1321,6 +1333,7 @@ class RunPipelineDialog(QDialog):
             self._on_glossary_path_changed
         )
         self.glossary_file_button.clicked.connect(self._select_glossary_file)
+        self.glossary_lookup_button.clicked.connect(self._look_up_glossary)
         self.glossary_mode_combobox.currentIndexChanged.connect(
             self._on_glossary_mode_changed
         )
@@ -1367,6 +1380,7 @@ class RunPipelineDialog(QDialog):
         self.llm_context_budget_row.setVisible(self._llm_settings_visible)
         self.glossary_row.setVisible(self._llm_settings_visible)
         self.glossary_mode_row.setVisible(self._llm_settings_visible)
+        self._sync_glossary_lookup_visibility()
         self._sync_llm_overwrite_summary_visibility()
         self._fit_to_current_workflow()
 
@@ -1376,6 +1390,7 @@ class RunPipelineDialog(QDialog):
 
     def _on_translate_target_changed(self, target: str):
         pcfg.module.translate_target = target
+        self._sync_glossary_lookup_visibility()
         self.translate_target_changed.emit(target)
 
     def _on_translate_context_changed(self):
@@ -1435,6 +1450,24 @@ class RunPipelineDialog(QDialog):
         )
         if path:
             self._set_glossary_path_display(path)
+
+    def _sync_glossary_lookup_visibility(self) -> None:
+        # The online sources only provide Chinese names.
+        self.glossary_lookup_button.setVisible(
+            self._llm_settings_visible
+            and pcfg.module.translate_target in ('繁體中文', '简体中文')
+        )
+
+    def _look_up_glossary(self) -> None:
+        dialog = GlossaryLookupDialog(
+            pcfg.module.translate_target == '繁體中文', self
+        )
+        try:
+            dialog.exec_()
+            if dialog.saved_path:
+                self._set_glossary_path_display(dialog.saved_path)
+        finally:
+            dialog.deleteLater()
 
     def _add_settings_section(
         self,
