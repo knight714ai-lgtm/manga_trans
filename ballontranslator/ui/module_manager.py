@@ -1,6 +1,6 @@
 import threading
 import time
-from typing import Callable, List, Optional, Tuple, Union
+from typing import Callable, Dict, List, Optional, Tuple, Union
 import os.path as osp
 
 import cv2
@@ -23,6 +23,7 @@ from ballontranslator.modules.exceptions import (
     CodexSignInRequiredError,
     LLMApiKeyRequiredError,
     LLMBaseURLRequiredError,
+    LLMContentBlockedError,
     LLMModelRequiredError,
     LLMRequestStopped,
     LLMUserActionRequiredError,
@@ -563,6 +564,7 @@ class TranslateThread(ModuleThread):
         super().__init__('translator', TRANSLATORS, *args, **kwargs)
         self.translator: BaseTranslator = self.module
         self.failed_pages: List[str] = []
+        self.blocked_pages: Dict[str, str] = {}
 
     def _record_failed_page(self, page_key: Optional[str]) -> None:
         if page_key and page_key not in self.failed_pages:
@@ -719,6 +721,11 @@ class TranslateThread(ModuleThread):
             )
             if self.pipeline_stop_event is not None:
                 self.pipeline_stop_event.set()
+        except LLMContentBlockedError as e:
+            # The summary after the run explains it, once for all blocked pages.
+            success = False
+            self._record_failed_page(page_key)
+            self.blocked_pages[page_key] = e.profile_name
         except LLMRequestStopped:
             success = False
             LOGGER.info('Translation stopped by user.')
@@ -744,6 +751,7 @@ class TranslateThread(ModuleThread):
 
     def runTranslatePipeline(self, imgtrans_proj: ProjImgTrans, stop_event: threading.Event):
         self.failed_pages.clear()
+        self.blocked_pages.clear()
         self.initImgtransPipeline(imgtrans_proj, stop_event)
         self.job = self._run_translate_pipeline
         self.start()
@@ -836,6 +844,8 @@ class ImgtransThread(QThread):
         self._pipeline_stop_emitted = False
         self.pages_to_process = None
         self.failed_translation_pages: List[str] = []
+        # Failed pages refused by a content filter, with the refusing service.
+        self.blocked_pages: Dict[str, str] = {}
         self.failed_inpaint_pages: List[str] = []
         self.failed_read_pages: List[str] = []
         # Covers a stop request that lands while the workers are already exiting.
@@ -981,6 +991,17 @@ class ImgtransThread(QThread):
                 self.tr('Page'),
             )
             self.requestStop()
+        except LLMContentBlockedError as e:
+            if full_page:
+                # The summary after the run explains it, once for all pages.
+                self._record_failed_translation_page(page_key)
+                self.blocked_pages[page_key] = e.profile_name
+            else:
+                create_info_dialog(self.tr(
+                    'The content filter of {service} blocked this text, so it was '
+                    'not translated.\nSelect fewer text boxes to find the ones it '
+                    'accepts, and type the rest yourself.'
+                ).format(service=e.profile_name))
         except LLMRequestStopped:
             LOGGER.info('Translation stopped by user.')
         except Exception as e:
@@ -1160,10 +1181,12 @@ class ImgtransThread(QThread):
         self.translate_counter = 0
         self.inpaint_counter = 0
         self.failed_translation_pages.clear()
+        self.blocked_pages.clear()
         self.failed_inpaint_pages.clear()
         self.failed_read_pages.clear()
         if isinstance(self.translate_thread, TranslateThread):
             self.translate_thread.failed_pages.clear()
+            self.translate_thread.blocked_pages.clear()
         
         # 如果指定了pages_to_process，只处理这些页面
         all_pages = list(self.imgtrans_proj.pages.keys())
@@ -2523,6 +2546,15 @@ class ModuleManager(QObject):
             sources.append(self.imgtrans_thread.translate_thread.failed_pages)
         return self._collect_unique_pages(*sources)
 
+    def blocked_translation_pages(self) -> Dict[str, str]:
+        """Return failed pages refused by a content filter, with the service name."""
+        if not isinstance(self.imgtrans_thread, ImgtransThread):
+            return {}
+        blocked = dict(self.imgtrans_thread.blocked_pages)
+        if isinstance(self.imgtrans_thread.translate_thread, TranslateThread):
+            blocked.update(self.imgtrans_thread.translate_thread.blocked_pages)
+        return blocked
+
     def failed_inpaint_pages(self) -> List[str]:
         """Return deduplicated failed page names recorded during inpainting."""
         if not isinstance(self.imgtrans_thread, ImgtransThread):
@@ -2569,9 +2601,14 @@ class ModuleManager(QObject):
         failed_inpaint_pages: Optional[List[str]] = None,
         failed_read_pages: Optional[List[str]] = None,
         missing_translation_pages: Optional[List[str]] = None,
+        blocked_pages: Optional[Dict[str, str]] = None,
     ) -> str:
         """Build a localized summary message for pages that did not finish."""
-        trans_pages = failed_translation_pages or []
+        blocked_pages = blocked_pages or {}
+        trans_pages = [
+            page_key for page_key in failed_translation_pages or []
+            if page_key not in blocked_pages
+        ]
         inpaint_pages = failed_inpaint_pages or []
         sections: List[str] = []
         if failed_read_pages:
@@ -2600,6 +2637,28 @@ class ModuleManager(QObject):
             paragraphs += ['\n'.join(sections), self.tr(
                 'You can use "Continue" in the Run dialog to re-run unfinished pages.'
             )]
+        if blocked_pages:
+            # Continue would send the same request and be refused again.
+            advice = [self.tr(
+                'The content filter of {service} blocked {count} page(s): {pages}\n'
+                'Running them again without a change gives the same result. '
+                'If this looks like a mistake:'
+            ).format(
+                service=next(iter(blocked_pages.values())),
+                count=len(blocked_pages),
+                pages=self._format_page_list(list(blocked_pages)),
+            )]
+            if cfg_module.llm_translate_vision:
+                advice.append(self.tr(
+                    '- Turn off "Vision" in the Run dialog and run only these pages.'
+                ))
+            advice += [
+                self.tr(
+                    '- Select a few text boxes at a time and press Ctrl+Shift+T.'
+                ),
+                self.tr('- Type the remaining translations yourself.'),
+            ]
+            paragraphs.append('\n'.join(advice))
         if missing_translation_pages:
             # These pages are finished, so Continue would not visit them.
             paragraphs.append(self.tr(
@@ -2617,6 +2676,7 @@ class ModuleManager(QObject):
         failed_inpaint = self.failed_inpaint_pages()
         failed_read = self.failed_read_pages()
         missing_translation = self.missing_translation_pages()
+        blocked = self.blocked_translation_pages()
         if not (failed_translation or failed_inpaint or failed_read or missing_translation):
             return
         if missing_translation:
@@ -2650,6 +2710,7 @@ class ModuleManager(QObject):
                     failed_inpaint,
                     failed_read,
                     missing_translation,
+                    blocked,
                 )
             )
 

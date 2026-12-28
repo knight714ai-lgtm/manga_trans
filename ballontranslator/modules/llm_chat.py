@@ -22,6 +22,7 @@ from .http_proxy import create_http_client
 from .exceptions import (
     LLMApiKeyRequiredError,
     LLMAuthenticationError,
+    LLMContentBlockedError,
     LLMOutputLimitError,
     LLMQuotaExhaustedError,
     LLMRequestRejectedError,
@@ -371,6 +372,8 @@ class LLMChatRequester:
         failure_label: str = 'LLM request',
     ) -> Optional[float]:
         """Classify terminal provider errors and wait via ``self._wait`` before retrying."""
+        if isinstance(error, LLMContentBlockedError):
+            raise error
         provider_error = (
             error.provider_error
             if isinstance(error, LLMChatRequestError)
@@ -582,4 +585,12 @@ class LLMChatRequester:
                 profile.max_tokens,
                 str(profile.thinking_level or THINKING_AUTO),
             )
+        # Gemini appends its own reason: "content_filter: PROHIBITED_CONTENT".
+        if result.finish_reason.strip().lower().startswith('content_filter'):
+            error = LLMContentBlockedError(
+                profile.name or profile.id,
+                ' '.join(result.finish_reason.split()),
+            )
+            self.logger.warning(f'{error} {format_completion_token_usage(result)}')
+            raise error
         return result

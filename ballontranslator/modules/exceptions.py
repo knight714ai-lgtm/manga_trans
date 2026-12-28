@@ -245,6 +245,24 @@ class LLMRequestRejectedError(LLMUserActionRequiredError):
         )
 
 
+class LLMContentBlockedError(RuntimeError):
+    """Raised when a provider's content filter withholds the answer.
+
+    Sending the same request again is refused again, so it is never retried.
+    Other pages are unaffected: this must not stop a run.
+
+    >>> isinstance(LLMContentBlockedError('Gemini'), LLMUserActionRequiredError)
+    False
+    """
+
+    def __init__(self, profile_name: str, reason: str = '') -> None:
+        self.profile_name = profile_name
+        reason_part = f' ({reason})' if reason else ''
+        super().__init__(
+            f'The content filter of "{profile_name}" blocked this request{reason_part}.'
+        )
+
+
 class LLMRequestStopped(Exception):
     """Raised when an in-flight LLM request loop is stopped cooperatively.
 

@@ -9,6 +9,7 @@ from qtpy.QtWidgets import QApplication
 
 from ballontranslator.modules.exceptions import (
     LLMApiKeyRequiredError,
+    LLMContentBlockedError,
     LLMModelRequiredError,
     LLMRequestStopped,
     LLMUserActionRequiredError,
@@ -483,6 +484,82 @@ class FailedTranslationReportingTest(unittest.TestCase):
         # page2.png raised LLMRequestStopped and must NOT be counted as failed.
         self.assertEqual(manager.failed_translation_pages(), ['page1.png', 'page3.png'])
         show_info.assert_called_once()
+
+    def test_blocked_page_is_explained_once_and_the_run_continues(self) -> None:
+        def translate_blocks(blk_list, *, project=None, page_key=None, full_page=False):
+            if page_key == 'page1.png':
+                raise LLMContentBlockedError('Gemini', 'PROHIBITED_CONTENT')
+            blk_list[0].translation = 'translated'
+
+        for parallel in (False, True):
+            with self.subTest(parallel=parallel):
+                config = self._translation_only_config()
+                config.llm_translate_vision = True
+                project = self._project(('page1.png', 'page2.png'))
+                translator = SimpleNamespace(
+                    name='fake_translator',
+                    lang_source='Japanese',
+                    lang_target='English',
+                    low_vram_mode=False,
+                    is_computational_intensive=Mock(return_value=not parallel),
+                    delay=Mock(return_value=0),
+                    set_stop_event=Mock(),
+                    translate_textblk_lst=Mock(side_effect=translate_blocks),
+                    on_page_translation_finished=Mock(),
+                )
+                manager = self._manager_with_workers(project, translator)
+                with patch.object(module_manager, 'cfg_module', config), \
+                        patch.object(pcfg, 'module', config), \
+                        patch.dict(global_callbacks._REGISTERED_CALLBACKS, clear=True), \
+                        patch.object(module_manager, 'create_error_dialog') as show_error, \
+                        patch.object(module_manager, 'create_info_dialog') as show_info, \
+                        patch.object(shared, 'HEADLESS', False):
+                    if parallel:
+                        thread = manager.translate_thread
+                        thread.imgtrans_proj = project
+                        thread.num_process_pages = 2
+                        thread.finished_counter = 0
+                        thread.pipeline_stop_event = threading.Event()
+                        thread.pipeline_pagekey_queue = list(project.pages)
+                        thread._run_translate_pipeline()
+                    else:
+                        thread = manager.imgtrans_thread
+                        thread.imgtrans_proj = project
+                        thread.clearStopRequest()
+                        thread.process_idx_to_page_idx = {}
+                        thread._imgtrans_pipeline()
+                    manager._report_failed_pages()
+                    message = show_info.call_args.args[0]
+                    config.llm_translate_vision = False
+                    manager._report_failed_pages()
+                    without_vision = show_info.call_args.args[0]
+
+                self.assertEqual(
+                    project.pages['page2.png'][0].translation, 'translated'
+                )
+                self.assertEqual(manager.failed_translation_pages(), ['page1.png'])
+                show_error.assert_not_called()
+                self.assertIn('Gemini blocked 1 page(s): page1.png', message)
+                self.assertIn('Vision', message)
+                self.assertNotIn('Vision', without_vision)
+                self.assertNotIn('Continue', message)
+                self.assertNotIn('Translation failed', message)
+
+    def test_blocked_selection_explains_what_to_do(self) -> None:
+        project = self._project(('page1.png',))
+        translator = SimpleNamespace(
+            set_stop_event=Mock(),
+            translate_textblk_lst=Mock(side_effect=LLMContentBlockedError('Gemini')),
+        )
+        manager = self._manager_with_workers(project, translator)
+        with patch.object(module_manager, 'create_error_dialog') as show_error, \
+                patch.object(module_manager, 'create_info_dialog') as show_info:
+            self.assertFalse(manager.imgtrans_thread._translate_textblocks(
+                project.pages['page1.png'], project=project, page_key='page1.png',
+            ))
+        show_error.assert_not_called()
+        self.assertIn('Gemini', show_info.call_args.args[0])
+        self.assertEqual(manager.failed_translation_pages(), [])
 
     def test_run_reports_finished_pages_that_still_have_blank_translations(self) -> None:
         project = self._project(('page1.png', 'page2.png', 'page3.png', 'page4.png'))

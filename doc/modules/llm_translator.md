@@ -150,6 +150,8 @@ Context-limit recovery drops optional older summaries, then oldest whole history
 pages, without consuming ordinary retries. Required current context is preserved.
 Errors requiring user action stop the run. Missing credentials, rejected
 authentication, permissions, quota, and output limits must remain distinguishable.
+A content-filter refusal fails only its page: it is never retried, does not stop
+the run, and is explained in the summary after the run.
 
 WebSocket setup may fall back to the same backend's HTTP path. Once delivery is
 uncertain, the transport must not silently resend; feature owners control retries.

@@ -16,6 +16,7 @@ from ballontranslator.modules.context.translation_context import (
     memory_window_signature,
 )
 from ballontranslator.modules.exceptions import (
+    LLMContentBlockedError,
     LLMMemoryCompactionError,
 )
 from ballontranslator.modules.llm_chat import LLMChatResult
@@ -199,14 +200,19 @@ class LLMTranslationMemoryTest(
             side_effect=compact_request,
         ) as request:
             self.translator.set_param_value('retry attempts', 1)
-            with mock.patch.object(
-                self.translator, 'request_chat_completion',
-                side_effect=RuntimeError('compaction failed'),
-            ), self.assertRaises(LLMMemoryCompactionError):
-                self._snapshot_request_context(
-                    project, '004.png', self.profile,
-                    model=model, summary_enabled=True,
-                )
+            for failure in (
+                RuntimeError('compaction failed'),
+                # Must not be mistaken for a block of the current page.
+                LLMContentBlockedError('Gemini'),
+            ):
+                with mock.patch.object(
+                    self.translator, 'request_chat_completion',
+                    side_effect=failure,
+                ), self.assertRaises(LLMMemoryCompactionError):
+                    self._snapshot_request_context(
+                        project, '004.png', self.profile,
+                        model=model, summary_enabled=True,
+                    )
             self.assertIs(self.translator._history_window, committed_window)
             self.assertIsNone(project.get_llm_compact_memory())
 

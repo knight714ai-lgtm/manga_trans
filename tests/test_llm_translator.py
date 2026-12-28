@@ -8,6 +8,7 @@ import httpx
 import numpy as np
 
 from ballontranslator.modules.exceptions import (
+    LLMContentBlockedError,
     LLMModelRequiredError,
     LLMQuotaExhaustedError,
     LLMRequestRejectedError,
@@ -380,6 +381,23 @@ class LLMTranslatorTest(unittest.TestCase):
                     page_key='003-0.png',
                 )
 
+        self.assertEqual(request.call_count, 1)
+
+    def test_blocked_page_is_requested_only_once(self):
+        profile = default_profile('OpenAI')
+        self.translator.set_param_value('retry attempts', 5)
+        self.translator.set_param_value('retry timeout', 0)
+        with mock.patch.object(
+            self.translator,
+            '_request_translation',
+            side_effect=LLMContentBlockedError('Gemini'),
+        ) as request, self.assertRaises(LLMContentBlockedError):
+            self.translator._translate(
+                ['source'],
+                profile=profile,
+                prompt_spec=self._prompt_spec(profile),
+                page_key='003-0.png',
+            )
         self.assertEqual(request.call_count, 1)
 
     def test_token_usage_supports_openai_and_deepseek_cache_fields(self):

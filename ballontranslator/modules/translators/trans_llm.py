@@ -72,6 +72,7 @@ from .llm_translation_contract import (
     translation_system_prompt,
 )
 from ballontranslator.modules.exceptions import (
+    LLMContentBlockedError,
     LLMMemoryCompactionError,
     LLMModelRequiredError,
     LLMRequestStopped,
@@ -1092,6 +1093,11 @@ class LLMTranslator(LLMChatRequester, BaseTranslator):
                 break
             except (LLMUserActionRequiredError, LLMRequestStopped):
                 raise
+            except LLMContentBlockedError as error:
+                # Earlier pages were blocked, not the page being translated.
+                raise LLMMemoryCompactionError(
+                    profile.id, profile.name, attempt, str(error),
+                ) from error
             except Exception as error:
                 self._handle_retry_error(
                     error,

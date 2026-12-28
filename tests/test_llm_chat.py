@@ -10,6 +10,7 @@ from ballontranslator.modules.context.errors import (
     provider_retry_delay,
 )
 from ballontranslator.modules.exceptions import (
+    LLMContentBlockedError,
     LLMAuthenticationError,
     LLMOutputLimitError,
     LLMQuotaExhaustedError,
@@ -257,6 +258,35 @@ class LLMChatRequesterTest(unittest.TestCase):
                     self.profile,
                     {'model': 'demo-model', 'messages': []},
                 )
+
+    def test_blocked_answer_is_reported_and_never_retried(self):
+        completion = SimpleNamespace(
+            choices=[SimpleNamespace(
+                message=SimpleNamespace(content=None),
+                finish_reason='content_filter: PROHIBITED_CONTENT',
+            )],
+            usage=None,
+        )
+        client = SimpleNamespace(chat=SimpleNamespace(
+            completions=SimpleNamespace(create=mock.Mock(return_value=completion))
+        ))
+        with (
+            mock.patch.object(
+                self.requester, '_openai_module', return_value=FakeOpenAI
+            ),
+            mock.patch.object(
+                self.requester, '_initialize_client', return_value=client
+            ),
+            mock.patch.object(self.requester, '_respect_delay'),
+            self.assertRaisesRegex(
+                LLMContentBlockedError, 'PROHIBITED_CONTENT'
+            ) as caught,
+        ):
+            self.requester.request_chat_completion(
+                self.profile, {'model': 'demo-model', 'messages': []},
+            )
+        with self.assertRaises(LLMContentBlockedError):
+            self.requester._handle_retry_error(caught.exception, 1, 5)
 
     def test_request_normalizes_authentication_and_status_errors(self):
         def client_for(error: Exception):
