@@ -752,6 +752,19 @@ class RunPipelineDialog(QDialog):
             'Copy pages outside the range to the result folder unchanged, without using any model. '
             'Pages that already have text or a saved result are left alone.'
         ))
+        self.outline_text_on_artwork = self._add_checkbox_setting(
+            section,
+            layout,
+            'RunPipelineOutlineTextOnArtwork',
+            self.tr('Outline text on artwork'),
+            pcfg.outline_text_on_artwork,
+            pcfg,
+            'outline_text_on_artwork',
+        )
+        self.outline_text_on_artwork.setToolTip(self.tr(
+            'Add an outline to translations placed directly on the picture so they stay readable. '
+            'Text in speech balloons and text that already has an outline are left alone.'
+        ))
 
     def _create_hint(self, text: str, parent: QWidget) -> QLabel:
         hint = QLabel(text, parent)

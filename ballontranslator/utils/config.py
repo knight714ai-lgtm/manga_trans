@@ -469,6 +469,8 @@ class ProgramConfig(Config):
     keep_latin_text: bool = False
     # Fill the result folder with the originals of pages outside the run range.
     export_unselected_pages: bool = True
+    # Keep translations drawn over artwork readable; balloons are left alone.
+    outline_text_on_artwork: bool = True
     pre_mt_sublist: List = field(default_factory=lambda: list())
     mt_sublist: List = field(default_factory=lambda: list())
     display_lang: str = field(default_factory=lambda: shared.DEFAULT_DISPLAY_LANG) # to always apply shared.DEFAULT_DISPLAY_LANG

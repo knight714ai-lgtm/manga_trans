@@ -1601,6 +1601,7 @@ class RunPipelineDialogTests(unittest.TestCase):
             _render_only=True,
             _render_global_format=global_format,
             postprocess_translations=lambda _: None,
+            _outline_text_on_artwork=lambda _: None,
             textPanel=SimpleNamespace(
                 formatpanel=SimpleNamespace(global_format=FontFormat())
             ),
@@ -1701,6 +1702,7 @@ class RunPipelineDialogTests(unittest.TestCase):
             _render_only=False,
             _render_global_format=global_format,
             postprocess_translations=lambda _: None,
+            _outline_text_on_artwork=lambda _: None,
             textPanel=SimpleNamespace(
                 formatpanel=SimpleNamespace(global_format=global_format)
             ),
@@ -1954,6 +1956,7 @@ class RunPipelineDialogTests(unittest.TestCase):
             _render_only=False,
             _render_global_format=FontFormat(),
             postprocess_translations=lambda _: None,
+            _outline_text_on_artwork=lambda _: None,
             textPanel=SimpleNamespace(
                 formatpanel=SimpleNamespace(global_format=FontFormat())
             ),
@@ -2049,6 +2052,7 @@ class RunPipelineDialogTests(unittest.TestCase):
             _render_only=False,
             _render_global_format=global_format,
             postprocess_translations=lambda _: None,
+            _outline_text_on_artwork=lambda _: None,
             textPanel=SimpleNamespace(
                 formatpanel=SimpleNamespace(global_format=global_format)
             ),

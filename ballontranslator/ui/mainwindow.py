@@ -72,6 +72,7 @@ from .text_engine.pipeline_formatting import (
     AutoTateChuYokoThread,
     apply_auto_tate_chu_yoko,
     apply_pipeline_font_size,
+    outline_text_on_artwork,
 )
 from .framelesswindow import FramelessWindow, FramelessMoveResize
 from .drawing_commands import RunBlkTransCommand
@@ -2274,6 +2275,19 @@ class MainWindow(mainwindow_cls):
                     blk.alignment = TextAlignment.Center
                 blk.vertical = False
 
+    def _outline_text_on_artwork(self, page_index: int) -> None:
+        """Outline the page's text where the original had no plain background."""
+        page_name = self.imgtrans_proj.idx2pagename(page_index)
+        blocks = self.imgtrans_proj.pages[page_name]
+        mask = self.imgtrans_proj.load_mask_by_imgname(page_name) if blocks else None
+        if mask is None:
+            return
+        try:
+            outline_text_on_artwork(blocks, self.imgtrans_proj.read_img(page_name), mask)
+        except Exception as error:
+            # Readability is optional; the page itself must still be finished.
+            LOGGER.warning(f'Unable to outline text on artwork of {page_name}: {error}')
+
     def on_pagtrans_finished(self, page_index: int) -> None:
         blk_list = self.imgtrans_proj.get_blklist_byidx(page_index)
         ffmt_list = None
@@ -2381,6 +2395,9 @@ class MainWindow(mainwindow_cls):
 
                     # Apply the complete global text-transform stack.
                     blk.fontformat.text_transform = gf.text_transform
+
+            if pcfg.outline_text_on_artwork and not self._run_imgtrans_wo_textstyle_update:
+                self._outline_text_on_artwork(page_index)
 
             if pcfg.auto_tate_chu_yoko.enabled and (
                 enable_translate

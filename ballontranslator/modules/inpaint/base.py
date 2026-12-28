@@ -3,7 +3,7 @@ import cv2
 from typing import List, Optional, Tuple
 
 from ballontranslator.utils.registry import Registry
-from ballontranslator.utils.textblock_mask import cover_outline, extract_ballon_mask
+from ballontranslator.utils.textblock_mask import prepare_text_mask
 from ballontranslator.utils.imgproc_utils import enlarge_window, rotate_polygons, xywh2xyxypoly
 from ballontranslator.utils.config import pcfg
 
@@ -45,41 +45,6 @@ def filter_mask_by_bboxes(mask: np.ndarray, textblock_list: List[TextBlock] = No
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
     rect_mask = cv2.dilate(rect_mask, kernel)
     return cv2.bitwise_and(mask, rect_mask)
-
-
-def prepare_text_mask(
-    img: np.ndarray,
-    mask: np.ndarray,
-    font_size: float,
-) -> Tuple[np.ndarray, Optional[Tuple[np.ndarray, np.ndarray]]]:
-    """Return the mask to inpaint, and the plain area around the text if any.
-
-    Detectors mark the glyphs only. A white outline left outside the mask is
-    what an inpainting model then continues, turning the text into a white blob.
-    The plain area is a mask and a color, ready for a direct fill.
-
-    >>> img = np.full((60, 60, 3), 255, np.uint8)
-    >>> mask = np.zeros((60, 60), np.uint8)
-    >>> mask[25:35, 25:35] = 255
-    >>> text_mask, plain_area = prepare_text_mask(img, mask, 20)
-    >>> np.array_equal(text_mask, mask), plain_area[1].tolist()
-    (True, [255.0, 255.0, 255.0])
-    """
-    covered = cover_outline(img, mask, font_size)
-    ballon_msk, non_text_msk = extract_ballon_mask(img, mask)
-    if ballon_msk is not None:
-        # A contour that ends with the outline is the outline, not a balloon.
-        is_outline = covered is not None and (
-            np.count_nonzero((ballon_msk > 0) & (covered == 0))
-            < 0.1 * np.count_nonzero(ballon_msk)
-        )
-        non_text_px = img[non_text_msk > 0]
-        average_bg_color = np.median(non_text_px, axis=0)
-        std_rgb = np.std(non_text_px - average_bg_color, axis=0)
-        inpaint_thresh = 7 if np.std(std_rgb) > 1 else 10
-        if not is_outline and np.max(std_rgb) < inpaint_thresh:
-            return mask, (ballon_msk, average_bg_color)
-    return mask if covered is None else covered, None
 
 
 def inpaint_handle_alpha_channel(original_alpha, mask):

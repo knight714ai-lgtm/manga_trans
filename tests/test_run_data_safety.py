@@ -402,6 +402,7 @@ class PipelineRunTests(unittest.TestCase):
         window = SimpleNamespace(
             imgtrans_proj=self.project, backup_blkstyles=[], _render_only=False,
             _render_global_format=pcfg.global_fontformat, postprocess_translations=Mock(),
+            _outline_text_on_artwork=Mock(),
             st_manager=Mock(textblk_item_list=[]), canvas=Mock(), pageList=Mock(),
             llmContextEditor=Mock(), saveCurrentPage=Mock(), tr=str, _llm_context_dirty=False,
             _run_imgtrans_wo_textstyle_update=False,

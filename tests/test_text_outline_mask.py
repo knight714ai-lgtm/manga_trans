@@ -5,7 +5,9 @@ import numpy as np
 
 from ballontranslator.modules.inpaint.base import InpainterBase
 from ballontranslator.ui.funcmaps import segment_text
+from ballontranslator.ui.text_engine.pipeline_formatting import outline_text_on_artwork
 from ballontranslator.utils.config import pcfg
+from ballontranslator.utils.text_effects import primary_stroke, with_primary_stroke
 from ballontranslator.utils.textblock import TextBlock
 
 BOX = [80, 60, 120, 140]
@@ -129,6 +131,54 @@ class TextOutlineMaskTests(unittest.TestCase):
         with patch.object(pcfg.drawpanel, 'rectool_method', 2):
             mask, _, _ = segment_text(img, existing, box=BOX)
         np.testing.assert_array_equal(mask, existing)
+
+
+class OutlineTextOnArtworkTests(unittest.TestCase):
+    @staticmethod
+    def _stroke_of(img: np.ndarray, color: int = 0, **stroke: object):
+        block = TextBlock(BOX, _detected_font_size=30)
+        block.set_font_colors((color,) * 3, (color,) * 3)
+        if stroke:
+            block.fontformat.text_effects = with_primary_stroke(block.fontformat.text_effects, **stroke)
+        outline_text_on_artwork([block], img, glyph_mask())
+        found = primary_stroke(block.fontformat.text_effects)
+        return None if found is None or found.is_neutral() else found
+
+    @staticmethod
+    def _balloon(color: tuple, text: int = 0) -> np.ndarray:
+        img = artwork()
+        img[30:170, 50:150] = 0
+        img[33:167, 53:147] = color
+        draw_text(img, text)
+        return img
+
+    def test_text_on_artwork_gets_a_contrasting_outline(self) -> None:
+        for original_outline in (None, 255):
+            img = artwork()
+            draw_text(img, 0, original_outline)
+            self.assertEqual(self._stroke_of(img, color=0).paint.color, (255, 255, 255))
+            self.assertEqual(self._stroke_of(img, color=255).paint.color, (0, 0, 0))
+
+    def test_text_in_balloons_is_left_alone(self) -> None:
+        for color in ((255, 255, 255), (250, 205, 215), (190, 225, 250)):
+            with self.subTest(color=color):
+                self.assertIsNone(self._stroke_of(self._balloon(color)))
+
+    def test_text_hidden_by_its_balloon_color_is_outlined(self) -> None:
+        img = self._balloon((12, 12, 12), text=255)
+        self.assertEqual(self._stroke_of(img, color=0).paint.color, (255, 255, 255))
+        self.assertIsNone(self._stroke_of(img, color=255))
+
+    def test_neutral_outline_is_replaced_and_a_chosen_one_kept(self) -> None:
+        img = artwork()
+        draw_text(img, 0, 255)
+        self.assertGreater(self._stroke_of(img, width=0.0).width, 0)
+        self.assertGreater(self._stroke_of(img, width=0.3, enabled=False).width, 0)
+        self.assertEqual(self._stroke_of(img, width=0.05).width, 0.05)
+
+    def test_unmasked_text_is_left_alone(self) -> None:
+        block = TextBlock(BOX, _detected_font_size=30)
+        self.assertEqual(outline_text_on_artwork([block], artwork(), np.zeros((200, 200), np.uint8)), 0)
 
 
 if __name__ == '__main__':

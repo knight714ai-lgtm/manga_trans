@@ -42,6 +42,7 @@ from ballontranslator.utils import config as C, shared
 from ballontranslator.utils.fontformat import FontFormat
 from ballontranslator.utils.io_utils import imread, imwrite
 from ballontranslator.utils.proj_imgtrans import ProjImgTrans
+from ballontranslator.utils.text_effects import primary_stroke
 from ballontranslator.utils.textblock import TextBlock
 from ballontranslator.utils.bubble_shape import BubbleShape
 
@@ -422,6 +423,34 @@ class CanvasSaveStateTests(unittest.TestCase):
         layout.assert_not_called()
         self.assertEqual(self.item.toPlainText(), before)
 
+    def test_rendering_outlines_text_on_artwork_only_when_enabled(self) -> None:
+        writer = self._setup_render_pipeline()
+        self.host._render_only = True
+        self.host._render_global_format = self.panel.formatpanel.global_format
+        page = self.host.imgtrans_proj.idx2pagename(0)
+        block = self.project.pages[page][0]
+        height, width = self.project.img_array.shape[:2]
+        artwork = np.random.default_rng(0).integers(0, 255, (height, width, 3), dtype=np.uint8)
+        mask = np.zeros((height, width), np.uint8)
+        x1, y1, x2, y2 = (int(value) for value in block.xyxy)
+        mask[y1 + 2:y2 - 2, x1 + 2:x2 - 2] = 255
+        read_image = Mock(return_value=artwork)
+        for enabled, keep_style, image, outlined in (
+            (False, False, None, False), (True, True, None, False),
+            (True, False, RuntimeError('unreadable'), False), (True, False, None, True),
+        ):
+            read_image.side_effect = image
+            self.host._run_imgtrans_wo_textstyle_update = keep_style
+            with self.subTest(enabled=enabled, keep_style=keep_style, image=image), \
+                    patch.object(C.pcfg, 'outline_text_on_artwork', enabled), \
+                    patch.object(self.project, 'read_img', read_image), \
+                    patch.object(self.project, 'load_mask_by_imgname', return_value=mask):
+                self.host.on_pagtrans_finished(0)
+                stroke = primary_stroke(self.project.pages[page][0].fontformat.text_effects)
+                self.assertEqual(stroke is not None and not stroke.is_neutral(), outlined)
+        self.assertTrue(writer.wait(10000))
+        self.item = self.manager.textblk_item_list[0]
+
     def test_pipeline_fit_does_not_leak_into_later_scene_reloads(self) -> None:
         self.item.blk.det_model = 'koharu'
         self.manager.updateTextBlkList()
@@ -720,7 +749,7 @@ class CanvasSaveStateTests(unittest.TestCase):
         self.host.module_manager.handle_page_changed = Mock()
         for name in (
             'saveCurrentPage', 'conditional_save', 'pageListCurrentItemChanged',
-            'on_pagtrans_finished', 'postprocess_translations',
+            'on_pagtrans_finished', 'postprocess_translations', '_outline_text_on_artwork',
             '_save_before_render', '_prepare_result_dir',
         ):
             setattr(self.host, name, MethodType(getattr(MainWindow, name), self.host))

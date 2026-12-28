@@ -6424,6 +6424,16 @@ Then restart Photoshop. Explorer will now open the source file and destination l
         <source>Run redoes the selected pages. Continue only does the {count} unfinished page(s).</source>
         <translation>“运行”会重做选择的页面；“继续”只做还没完成的 {count} 页。</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="759"/>
+        <source>Outline text on artwork</source>
+        <translation>为图上的文字加描边</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/run_pipeline_dialog.py" line="764"/>
+        <source>Add an outline to translations placed directly on the picture so they stay readable. Text in speech balloons and text that already has an outline are left alone.</source>
+        <translation>为直接放在画面上的译文加上描边，让文字更清楚。对话框里的文字和已有描边的文字不会被更改。</translation>
+    </message>
 </context>
 <context>
     <name>SceneTextManager</name>

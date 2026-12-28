@@ -3,6 +3,7 @@
 import threading
 from typing import Dict, List, Optional, Sequence, Tuple
 
+import numpy as np
 from qtpy import QT6
 from qtpy.QtCore import QThread, Signal
 from qtpy.QtGui import (
@@ -15,8 +16,15 @@ from qtpy.QtGui import (
 
 from ballontranslator.utils.config import AutoTateChuYokoConfig
 from ballontranslator.utils.fontformat import font_weight_to_qt
+from ballontranslator.utils.imgproc_utils import enlarge_window
 from ballontranslator.utils.message import create_error_dialog
+from ballontranslator.utils.text_effects import (
+    SolidPaint,
+    primary_stroke,
+    with_primary_stroke,
+)
 from ballontranslator.utils.textblock import TextBlock
+from ballontranslator.utils.textblock_mask import text_background_color
 from .font_family import qfont_with_family
 from .annotations import (
     apply_auto_text_combine_upright,
@@ -90,6 +98,59 @@ def apply_pipeline_font_size(block: TextBlock) -> None:
         line_spacing_fallback=block.fontformat.line_spacing,
         line_spacing_type_fallback=block.fontformat.line_spacing_type,
     )
+
+
+# Same width as the bundled outlined text styles.
+ARTWORK_OUTLINE_WIDTH = 0.2
+MIN_TEXT_CONTRAST = 90
+
+
+def _brightness(color: Sequence[float]) -> float:
+    """Return the perceived brightness of an RGB color, from 0 to 255."""
+    return float(np.dot(np.asarray(color)[:3], (0.299, 0.587, 0.114)))
+
+
+def outline_text_on_artwork(
+    blocks: Sequence[TextBlock],
+    img: np.ndarray,
+    mask: np.ndarray,
+) -> int:
+    """Outline text that was written on artwork and return how many changed.
+
+    Text on a plain area, such as a balloon, stays as it is unless its color is
+    too close to that area to be read. Outlines that are already set are kept.
+    """
+    changed = 0
+    img_h, img_w = img.shape[:2]
+    for block in blocks:
+        stroke = primary_stroke(block.fontformat.text_effects)
+        if stroke is not None and not stroke.is_neutral():
+            continue
+        x1, y1, x2, y2 = enlarge_window(block.xyxy, img_w, img_h, ratio=1.7)
+        text_mask = mask[y1:y2, x1:x2]
+        if not text_mask.any():
+            continue
+        background = text_background_color(
+            img[y1:y2, x1:x2, :3],
+            text_mask,
+            block.detected_font_size,
+        )
+        brightness = _brightness(block.fontformat.foreground_color())
+        if (
+            background is not None
+            and abs(_brightness(background) - brightness) >= MIN_TEXT_CONTRAST
+        ):
+            continue
+        block.fontformat.text_effects = with_primary_stroke(
+            block.fontformat.text_effects,
+            enabled=True,
+            opacity=1.0,
+            width=ARTWORK_OUTLINE_WIDTH,
+            paint=SolidPaint((255, 255, 255) if brightness < 128 else (0, 0, 0)),
+            position='outside',
+        )
+        changed += 1
+    return changed
 
 
 def apply_auto_tate_chu_yoko(
