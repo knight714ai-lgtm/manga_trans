@@ -7,9 +7,9 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import numpy as np
 from qtpy.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
-from qtpy.QtGui import QWheelEvent
+from qtpy.QtGui import QContextMenuEvent, QPalette, QWheelEvent
 from qtpy.QtTest import QTest
-from qtpy.QtWidgets import QApplication
+from qtpy.QtWidgets import QApplication, QMainWindow, QMenu
 
 from ballontranslator.ui import mainwindow
 from ballontranslator.ui.canvas import Canvas
@@ -334,6 +334,30 @@ class PageActionTests(unittest.TestCase):
             MainWindow.on_translate_missing(owner)
             owner.translateBlkitemList.assert_called_once()
             notice.assert_called_once()
+
+
+class PageListMenuTests(unittest.TestCase):
+    def test_context_menu_follows_the_window_theme(self) -> None:
+        app = QApplication.instance() or QApplication([])
+        window = QMainWindow()
+        self.addCleanup(window.deleteLater)
+        window.setStyleSheet('QMenu { color: #123456; }')
+        page_list = PageListView()
+        window.setCentralWidget(page_list)
+        colors = []
+
+        def inspect_menu(menu: QMenu, _position: QPoint) -> None:
+            menu.ensurePolished()
+            colors.append(menu.palette().color(QPalette.ColorRole.WindowText).name())
+
+        with patch.object(QMenu, 'exec_', inspect_menu):
+            page_list.contextMenuEvent(QContextMenuEvent(
+                QContextMenuEvent.Reason.Mouse, QPoint(5, 5), QPoint(5, 5),
+            ))
+        self.assertEqual(colors, ['#123456'])
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
+        self.assertEqual(page_list.findChildren(QMenu), [])
 
 
 if __name__ == '__main__':

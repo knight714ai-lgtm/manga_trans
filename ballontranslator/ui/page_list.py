@@ -237,11 +237,13 @@ class PageListView(QListWidget):
         )
 
     def contextMenuEvent(self, e: QContextMenuEvent):
-        menu = QMenu()
+        # The theme lives on the main window, so a parentless menu misses it.
+        menu = QMenu(self)
         rerun_act = menu.addAction(self.tr('Re-run This Page'))
         rerun_act.setEnabled(self.currentItem() is not None)
         reveal_act = menu.addAction(self.tr('Reveal in File Explorer'))
         rst = menu.exec_(e.globalPos())
+        menu.deleteLater()
 
         if rst is None:
             pass
