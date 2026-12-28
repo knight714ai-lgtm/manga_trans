@@ -1,5 +1,6 @@
 import os.path as osp
-from typing import List, Tuple, Union
+from pathlib import Path
+from typing import List, Tuple
 
 from qtpy.QtWidgets import (
     QCheckBox,
@@ -102,6 +103,10 @@ class LeftBar(Widget):
     save_proj = Signal()
     save_config = Signal()
     run_imgtrans_clicked = Signal()
+    recent_clicked = Signal()
+
+    MAX_RECENT_PROJECTS = 30
+
     def __init__(self, mainwindow, *args, **kwargs) -> None:
         super().__init__(mainwindow, *args, **kwargs)
         self.mainwindow: QMainWindow = mainwindow
@@ -152,28 +157,35 @@ class LeftBar(Widget):
         actionImportTranslationTxt = QAction(self.tr("Import translation from TXT/markdown"), self)
         self.import_trans_txt = actionImportTranslationTxt.triggered
 
-        self.openBtn = NavButton('nav_open', self.tr('Open'), self)
+        actionRecentComics = QAction(self.tr('Recent Comics ...'), self)
+        actionRecentComics.triggered.connect(self.recent_clicked)
 
-        openMenu = QMenu(self.openBtn)
-        # Keep submenu ownership aligned with the visual popup chain for Wayland.
-        self.recentMenu = QMenu(self.tr("Open Recent"), openMenu)
-        openMenu.addActions([actionOpenFolder, actionOpenProj])
-        openMenu.addMenu(self.recentMenu)
-        openMenu.addSeparator()
-        openMenu.addActions([
-            actionSaveProj,
-            actionOpenResultDir,
-            actionExportAsDoc,
-            actionImportFromDoc,
-            actionExportSrcTxt,
-            actionExportTranslationTxt,
-            actionExportSrcMD,
-            actionExportTranslationMD,
-            actionImportTranslationTxt,
-        ])
-        self.openBtn.setMenu(openMenu)
-        self.openBtn.setPopupMode(QToolButton.InstantPopup)
-    
+        self._file_action_groups = (
+            (actionOpenFolder, actionOpenProj, actionRecentComics),
+            (actionSaveProj, actionOpenResultDir),
+            (
+                actionExportAsDoc,
+                actionExportSrcTxt,
+                actionExportTranslationTxt,
+                actionExportSrcMD,
+                actionExportTranslationMD,
+            ),
+            (actionImportFromDoc, actionImportTranslationTxt),
+        )
+
+        self.openBtn = NavButton('nav_open', self.tr('Open'), self)
+        self.openBtn.setToolTip('{} ({})'.format(
+            self.tr('Open Folder ...'),
+            actionOpenFolder.shortcut().toString(
+                QKeySequence.SequenceFormat.NativeText
+            ),
+        ))
+        self.openBtn.clicked.connect(self.onOpenFolder)
+
+        self.recentBtn = NavButton('nav_recent', self.tr('Recent'), self)
+        self.recentBtn.setToolTip(self.tr('Recent Comics ...'))
+        self.recentBtn.clicked.connect(self.recent_clicked)
+
         self.runImgtransBtn = NavButton('nav_run', self.tr('Run'), self)
         self.runImgtransBtn.setObjectName('LeftBarRunButton')
         self.runImgtransBtn.setToolTip('{} (F5)'.format(self.tr('Run')))
@@ -182,6 +194,7 @@ class LeftBar(Widget):
         
         vlayout = QVBoxLayout(self)
         vlayout.addWidget(self.openBtn)
+        vlayout.addWidget(self.recentBtn)
         vlayout.addWidget(self.showPageListLabel)
         vlayout.addWidget(self.globalSearchChecker)
         vlayout.addItem(QSpacerItem(0, 0, QSizePolicy.Minimum, QSizePolicy.Expanding))
@@ -192,75 +205,40 @@ class LeftBar(Widget):
         self.setGeometry(0, 0, 300, 500)
         self.setMouseTracking(True)
 
-    def initRecentProjMenu(self, proj_list: List[str]):
+    def create_file_menu(self, parent: QWidget) -> QMenu:
+        """Build the menu that offers every project action."""
+        menu = QMenu(parent)
+        for index, actions in enumerate(self._file_action_groups):
+            if index:
+                menu.addSeparator()
+            menu.addActions(actions)
+        return menu
+
+    def set_recent_projects(self, proj_list: List[str]) -> None:
+        """Adopt the configured list, which is edited in place from now on."""
         self.recent_proj_list = proj_list
-        for proj in proj_list:
-            action = QAction(proj, self)
-            self.recentMenu.addAction(action)
-            action.triggered.connect(self.recentActionTriggered)
 
-    def updateRecentProjList(self, proj_list: Union[str, List[str]]):
-        if len(proj_list) == 0:
-            return
-        if isinstance(proj_list, str):
-            proj_list = [proj_list]
-        if self.recent_proj_list == proj_list:
-            return
-
-        actionlist = self.recentMenu.actions()
-        if len(self.recent_proj_list) == 0:
-            self.recent_proj_list.append(proj_list.pop())
-            topAction = QAction(self.recent_proj_list[-1], self)
-            topAction.triggered.connect(self.recentActionTriggered)
-            self.recentMenu.addAction(topAction)
-        else:
-            topAction = actionlist[0]
-        for proj in proj_list[::-1]:
-            try:    # remove duplicated
-                idx = self.recent_proj_list.index(proj)
-                if idx == 0:
-                    continue
-                del self.recent_proj_list[idx]
-                self.recentMenu.removeAction(self.recentMenu.actions()[idx])
-                if len(self.recent_proj_list) == 0:
-                    topAction = QAction(proj, self)
-                    self.recentMenu.addAction(topAction)
-                    topAction.triggered.connect(self.recentActionTriggered)
-                    continue
-            except ValueError:
-                pass
-            newTop = QAction(proj, self)
-            self.recentMenu.insertAction(topAction, newTop)
-            newTop.triggered.connect(self.recentActionTriggered)
-            self.recent_proj_list.insert(0, proj)
-            topAction = newTop
-
-        MAXIUM_RECENT_PROJ_NUM = 14
-        actionlist = self.recentMenu.actions()
-        num_to_remove = len(actionlist) - MAXIUM_RECENT_PROJ_NUM
-        if num_to_remove > 0:
-            actions_to_remove = actionlist[-num_to_remove:]
-            for action in actions_to_remove:
-                self.recentMenu.removeAction(action)
-                self.recent_proj_list.pop()
-
+    def updateRecentProjList(self, path: str) -> None:
+        """Move a project to the top of the recent list."""
+        path = Path(path).as_posix()
+        self.recent_proj_list[:] = [path] + [
+            known for known in self.recent_proj_list
+            if osp.normcase(osp.normpath(known)) != osp.normcase(osp.normpath(path))
+        ][:self.MAX_RECENT_PROJECTS - 1]
         self.save_config.emit()
 
-    def recentActionTriggered(self):
-        path = self.sender().text()
+    def remove_recent(self, path: str) -> None:
+        if path in self.recent_proj_list:
+            self.recent_proj_list.remove(path)
+            self.save_config.emit()
+
+    def open_recent(self, path: str) -> None:
+        """Open a listed project, or drop it from the list once it is gone."""
         if osp.exists(path):
             self.updateRecentProjList(path)
             self.open_dir.emit(path)
         else:
-            self.recent_proj_list.remove(path)
-            self.recentMenu.removeAction(self.sender())
-
-    def open_recent(self, path: str) -> None:
-        """Open a listed project, or drop it from the list once it is gone."""
-        for action in self.recentMenu.actions():
-            if action.text() == path:
-                action.trigger()
-                return
+            self.remove_recent(path)
 
     def onOpenFolder(self) -> None:
         
@@ -305,6 +283,11 @@ class TitleBar(Widget):
         self.save_state = ''
         self.setFixedHeight(TITLEBAR_HEIGHT)
         self.setMouseTracking(True)
+
+        # MainWindow installs the menu; the side bar owns its project actions.
+        self.fileToolBtn = TitleBarToolBtn(self)
+        self.fileToolBtn.setText(self.tr('File'))
+        self.fileToolBtn.setPopupMode(QToolButton.InstantPopup)
 
         self.editToolBtn = TitleBarToolBtn(self)
         self.editToolBtn.setText(self.tr('Edit'))
@@ -493,6 +476,7 @@ class TitleBar(Widget):
         hlayout = QHBoxLayout(self)
         hlayout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hlayout.addWidget(self.iconLabel)
+        hlayout.addWidget(self.fileToolBtn)
         hlayout.addWidget(self.editToolBtn)
         hlayout.addWidget(self.viewToolBtn)
         hlayout.addWidget(self.goToolBtn)

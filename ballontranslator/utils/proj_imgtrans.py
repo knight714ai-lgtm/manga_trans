@@ -8,6 +8,7 @@ import warnings
 from docx.shared import Inches
 from docx import Document
 import piexif.helper
+from dataclasses import dataclass
 import numpy as np
 import os.path as osp
 from typing import BinaryIO, Optional, Tuple, Union, List, Dict
@@ -125,6 +126,63 @@ def parse_txt_translation(file_path: str):
         page_dict['blk_list'] = blk_list
 
     return page_list
+
+
+@dataclass(frozen=True)
+class ProjectSummary:
+    """What a comic list shows about a project it has not opened."""
+
+    exists: bool = False
+    cover_path: str = ''
+    pages: int = 0
+    translated_pages: int = 0
+
+
+def project_folder(path: str) -> str:
+    """Return the comic folder of a project given by folder or project file.
+
+    >>> project_folder('comics/One/imgtrans_One.json')
+    'comics/One'
+    >>> project_folder('comics/One/')
+    'comics/One'
+    """
+    folder = osp.dirname(path) if path.lower().endswith('.json') else path
+    return folder.rstrip('/\\')
+
+
+def summarize_project(path: str) -> ProjectSummary:
+    """Read a project's first page and progress without loading or creating it.
+
+    >>> summarize_project('missing/folder').exists
+    False
+    """
+    folder = project_folder(path)
+    try:
+        images = find_all_imgs(folder, sort=True)
+    except OSError:
+        return ProjectSummary()
+    if not images:
+        return ProjectSummary(exists=True)
+    json_path = path if path.lower().endswith('.json') else osp.join(
+        folder, f'imgtrans_{osp.basename(folder)}.json'
+    )
+    translated = 0
+    if osp.exists(json_path):
+        try:
+            with open(json_path, 'r', encoding='utf8') as f:
+                proj_dict = json.load(f)
+            image_info = proj_dict.get('image_info') or {}
+            for name in images:
+                code = image_info.get(name, {}).get('finish_code')
+                if code is None:
+                    # Older projects: the same rule as load_from_dict.
+                    blocks = proj_dict['pages'].get(name)
+                    translated += bool(blocks) and all(b.get('text') for b in blocks)
+                else:
+                    translated += bool(code & RunStatus.FIN_TRANSLATE)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+            LOGGER.warning('Could not read the progress of a recent comic: %s', error)
+    return ProjectSummary(True, osp.join(folder, images[0]), len(images), translated)
 
 
 class TextBlkEncoder(NumpyEncoder):

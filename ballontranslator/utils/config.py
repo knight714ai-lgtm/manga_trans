@@ -421,7 +421,7 @@ class ProgramConfig(Config):
     imgtrans_textblock: bool = True
     mask_transparency: float = 0.
     original_transparency: float = 0.
-    open_recent_on_startup: bool = True 
+    open_recent_on_startup: bool = False
     check_update_on_startup: bool = True
     spellcheck_enabled: bool = False
     spellcheck_external_dict_path: str = ""

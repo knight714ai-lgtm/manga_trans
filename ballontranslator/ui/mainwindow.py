@@ -59,6 +59,7 @@ from .font_change_detection import FontChangeDetector
 from .font_refresh import FontRefreshController
 from .update_dialog import UpdateReleaseDialog
 from .run_pipeline_dialog import RunPipelineDialog
+from .recent_comics_dialog import RecentComicsDialog
 from .shortcut_dialog import ShortcutDialog
 from .custom_widget import Widget, ViewWidget
 from .global_search_widget import GlobalSearchWidget
@@ -245,7 +246,7 @@ class MainWindow(mainwindow_cls):
         self.leftBar.configChecked.connect(self.setupConfigUI)
         self.leftBar.globalSearchChecker.clicked.connect(self.on_set_gsearch_widget)
         self.leftBar.open_dir.connect(self.OpenProj)
-        self.leftBar.open_json_proj.connect(self.openJsonProj)
+        self.leftBar.open_json_proj.connect(self.OpenProj)
         self.leftBar.save_proj.connect(self.manual_save)
         self.leftBar.open_result_dir.connect(self.on_open_result_dir)
         self.leftBar.export_doc.connect(self.on_export_doc)
@@ -287,6 +288,9 @@ class MainWindow(mainwindow_cls):
         self.centralStackWidget = QStackedWidget(self)
         
         self.titleBar = TitleBar(self)
+        self.titleBar.fileToolBtn.setMenu(
+            self.leftBar.create_file_menu(self.titleBar.fileToolBtn)
+        )
         self.titleBar.closebtn_clicked.connect(self.on_closebtn_clicked)
         self.titleBar.display_lang_changed.connect(self.on_display_lang_changed)
         self.bottomBar = BottomBar(self)
@@ -326,7 +330,9 @@ class MainWindow(mainwindow_cls):
         self.canvas.paste_src_signal.connect(self.on_paste_src)
         self.emptyCanvasHint = EmptyCanvasHint(self.canvas.gv)
         self.emptyCanvasHint.open_requested.connect(self.leftBar.onOpenFolder)
-        self.emptyCanvasHint.recent_requested.connect(self.on_open_recent_requested)
+        self.emptyCanvasHint.recent_requested.connect(self.show_recent_comics)
+        self.recent_comics_dialog: Optional[RecentComicsDialog] = None
+        self.leftBar.recent_clicked.connect(self.show_recent_comics)
 
         self.bottomBar.originalSlider.valueChanged.connect(self.canvas.setOriginalTransparencyBySlider)
         self.bottomBar.editingLayerSlider.valueChanged.connect(self.canvas.setEditingLayerOpacityBySlider)
@@ -531,7 +537,7 @@ class MainWindow(mainwindow_cls):
         )
 
         self.drawingPanel.maskTransperancySlider.setValue(int(pcfg.mask_transparency * 100))
-        self.leftBar.initRecentProjMenu(pcfg.recent_proj_list)
+        self.leftBar.set_recent_projects(pcfg.recent_proj_list)
         self.leftBar.showPageListLabel.setChecked(pcfg.show_page_list)
         self._set_left_panel_content(
             self.pageList if pcfg.show_page_list else None
@@ -784,7 +790,19 @@ class MainWindow(mainwindow_cls):
     def set_display_lang(self, lang: str):
         self.retranslateUI()
 
+    def _save_before_switching(self) -> bool:
+        """Save the open page before another comic replaces it.
+
+        Loading a project discards the undo stacks that mark unsaved edits.
+        """
+        if self.imgtrans_proj.is_empty:
+            return True
+        self.st_manager.formatpanel.resolve_text_transform_edits_for_page_change()
+        return self.conditional_save()
+
     def OpenProj(self, proj_path: str):
+        if not self._save_before_switching():
+            return
         if osp.isdir(proj_path):
             self.openDir(proj_path)
         else:
@@ -905,7 +923,6 @@ class MainWindow(mainwindow_cls):
             if imgname == self.imgtrans_proj.current_img:
                 self.pageList.setCurrentItem(lstitem)
         is_empty = self.imgtrans_proj.is_empty
-        self.emptyCanvasHint.set_recent(self.leftBar.recent_proj_list)
         self.emptyCanvasHint.setVisible(is_empty)
         self.titleBar.prevPageButton.setHidden(is_empty)
         self.titleBar.nextPageButton.setHidden(is_empty)
@@ -914,10 +931,16 @@ class MainWindow(mainwindow_cls):
         self.llmContextEditor.set_project(self.imgtrans_proj)
         self.llmContextEditor.fold_unused_views()
 
+    def show_recent_comics(self) -> None:
+        if self.recent_comics_dialog is None:
+            dialog = self.recent_comics_dialog = RecentComicsDialog(self)
+            dialog.open_requested.connect(self.on_open_recent_requested)
+            dialog.remove_requested.connect(self.leftBar.remove_recent)
+        self.recent_comics_dialog.show_recent(self.leftBar.recent_proj_list)
+
     def on_open_recent_requested(self, path: str) -> None:
         self.leftBar.open_recent(path)
         if path not in self.leftBar.recent_proj_list:
-            self.emptyCanvasHint.set_recent(self.leftBar.recent_proj_list)
             self.canvas.toast.show_message(
                 self.tr('That comic is no longer there, so it was removed from the list.')
             )

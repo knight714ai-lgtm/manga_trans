@@ -261,11 +261,6 @@ QPushButton#EmptyCanvasOpenButton:pressed {
     background-color: @accentPressedColor;
 }
 
-QLabel#EmptyCanvasRecentTitle {
-    color: @configDescriptionColor;
-    font-size: 12px;
-}
-
 QPushButton#EmptyCanvasRecentButton {
     height: 32px;
     padding: 0px 12px;
@@ -1236,12 +1231,14 @@ QPushButton#UpdateDialogPrimaryButton:pressed {
 
 QDialog#FontExcludeDialog,
 QDialog#GlossaryLookupDialog,
+QDialog#RecentComicsDialog,
 QDialog#ShortcutDialog {
     background-color: transparent;
 }
 
 QFrame#FontExcludeSurface,
 QFrame#GlossaryLookupSurface,
+QFrame#RecentComicsSurface,
 QFrame#ShortcutSurface {
     color: @qwidgetForegroundColor;
     background-color: @qwidgetBackgroundColor;
@@ -1255,6 +1252,9 @@ QLabel#FontExcludeListTitle,
 QWidget#GlossaryLookupTitleBar,
 QLabel#GlossaryLookupTitle,
 QLabel#GlossaryLookupStatus,
+QWidget#RecentComicsTitleBar,
+QLabel#RecentComicsTitle,
+QLabel#RecentComicsStatus,
 QWidget#ShortcutTitleBar,
 QLabel#ShortcutTitle,
 QLabel#ShortcutSectionTitle,
@@ -1295,6 +1295,7 @@ QLabel#ModuleParamEmptyLabel {
 
 QLabel#FontExcludeTitle,
 QLabel#GlossaryLookupTitle,
+QLabel#RecentComicsTitle,
 QLabel#ShortcutTitle {
     font-size: 18px;
     font-weight: bold;
@@ -1307,6 +1308,7 @@ QLabel#ShortcutSectionTitle {
 }
 
 QLabel#GlossaryLookupStatus,
+QLabel#RecentComicsStatus,
 QLabel#ShortcutDescription {
     font-size: 13px;
 }
@@ -1338,6 +1340,14 @@ QLineEdit#FontExcludeSearch:focus {
 }
 
 QTableWidget#GlossaryLookupNameTable,
+QListWidget#RecentComicsList {
+    color: @qwidgetForegroundColor;
+    background-color: transparent;
+    border: none;
+    outline: none;
+    font-size: 13px;
+}
+
 QListWidget#GlossaryLookupWorkList,
 QListWidget#FontExcludeAvailableList,
 QListWidget#FontExcludeHiddenList {

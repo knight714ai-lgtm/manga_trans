@@ -1577,6 +1577,11 @@ Delete：刪除選取的錨點。Escape：取消目前拖曳。</translation>
         <source>Recently opened</source>
         <translation>最近開啟</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/empty_canvas_hint.py" line="39"/>
+        <source>Recent comics</source>
+        <translation>近期漫畫</translation>
+    </message>
 </context>
 <context>
     <name>ExportDocThread</name>
@@ -2749,6 +2754,13 @@ Drag anchors and handles; double-click the curve to add an anchor.</source>
         <source>Image translation failed.</source>
         <translation>翻譯失敗。</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="1000"/>
+        <source>The content filter of {service} blocked this text, so it was not translated.
+Select fewer text boxes to find the ones it accepts, and type the rest yourself.</source>
+        <translation>這些文字被 {service} 的內容審查擋下，所以沒有翻譯。
+可以一次少選幾個文字框，找出能通過的，其餘的請自己填譯文。</translation>
+    </message>
 </context>
 <context>
     <name>ImportDocThread</name>
@@ -3212,6 +3224,16 @@ Drag anchors and handles; double-click the curve to add an anchor.</source>
         <location filename="../../ballontranslator/ui/mainwindowbars.py" line="175"/>
         <source>Open result folder</source>
         <translation>開啟輸出資料夾</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="160"/>
+        <source>Recent Comics ...</source>
+        <translation>近期漫畫 ...</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="185"/>
+        <source>Recent</source>
+        <translation>近期</translation>
     </message>
 </context>
 <context>
@@ -4176,6 +4198,28 @@ qipao,qipao2</translation>
 Open the page, right-click it in text editing mode, and choose &quot;Translate missing text on this page&quot;.</source>
         <translation>有 {count} 頁仍有文字沒翻到：{pages}
 請開啟該頁，在文字編輯模式按右鍵，選擇「補翻本頁漏翻的文字」。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2642"/>
+        <source>The content filter of {service} blocked {count} page(s): {pages}
+Running them again without a change gives the same result. If this looks like a mistake:</source>
+        <translation>有 {count} 頁被 {service} 的內容審查擋下：{pages}
+直接重翻結果還是一樣。如果覺得是誤判，可以試試：</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2652"/>
+        <source>- Turn off &quot;Vision&quot; in the Run dialog and run only these pages.</source>
+        <translation>- 在執行視窗取消勾選「視覺」，只重翻這幾頁。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2656"/>
+        <source>- Select a few text boxes at a time and press Ctrl+Shift+T.</source>
+        <translation>- 一次選幾個文字框，按 Ctrl+Shift+T 分開翻。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/module_manager.py" line="2659"/>
+        <source>- Type the remaining translations yourself.</source>
+        <translation>- 剩下的自己填譯文。</translation>
     </message>
 </context>
 <context>
@@ -6321,6 +6365,34 @@ Then restart Photoshop. Explorer will now open the source file and destination l
     <message>
         <source>Translating: </source>
         <translation type="vanished">翻譯: </translation>
+    </message>
+</context>
+<context>
+    <name>RecentComicsDialog</name>
+    <message>
+        <location filename="../../ballontranslator/ui/recent_comics_dialog.py" line="257"/>
+        <source>Recent Comics</source>
+        <translation>近期漫畫</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/recent_comics_dialog.py" line="337"/>
+        <source>Click a cover to open it. Right-click to take it off this list.</source>
+        <translation>點封面就會開啟，按右鍵可以從清單移除。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/recent_comics_dialog.py" line="339"/>
+        <source>Comics you open will show up here.</source>
+        <translation>開啟過的漫畫會出現在這裡。</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/recent_comics_dialog.py" line="371"/>
+        <source>Open in File Explorer</source>
+        <translation>在檔案總管中開啟</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/recent_comics_dialog.py" line="373"/>
+        <source>Remove from list (keeps the files)</source>
+        <translation>從清單移除（不會刪除檔案）</translation>
     </message>
 </context>
 <context>
@@ -8787,6 +8859,11 @@ Then restart Photoshop. Explorer will now open the source file and destination l
         <source>Keyboard Shortcuts</source>
         <translation>快捷鍵一覽</translation>
     </message>
+    <message>
+        <location filename="../../ballontranslator/ui/mainwindowbars.py" line="289"/>
+        <source>File</source>
+        <translation>檔案</translation>
+    </message>
 </context>
 <context>
     <name>TorchInstallHelperDialog</name>
@@ -9116,6 +9193,29 @@ Then restart Photoshop. Explorer will now open the source file and destination l
         <location filename="../../ballontranslator/ui/mainwindowbars.py" line="116"/>
         <source>Actual size (100%)</source>
         <translation>實際大小（100%）</translation>
+    </message>
+</context>
+<context>
+    <name>_ComicDelegate</name>
+    <message>
+        <location filename="../../ballontranslator/ui/recent_comics_dialog.py" line="234"/>
+        <source>Folder not found</source>
+        <translation>找不到資料夾</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/recent_comics_dialog.py" line="236"/>
+        <source>Not translated yet, {0} pages</source>
+        <translation>尚未翻譯，共 {0} 頁</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/recent_comics_dialog.py" line="238"/>
+        <source>Finished, {0} pages</source>
+        <translation>已翻完，共 {0} 頁</translation>
+    </message>
+    <message>
+        <location filename="../../ballontranslator/ui/recent_comics_dialog.py" line="239"/>
+        <source>Translated {0} of {1} pages</source>
+        <translation>已翻 {0} / {1} 頁</translation>
     </message>
 </context>
 <context>

@@ -44,9 +44,10 @@ class ShortcutDialogTests(unittest.TestCase):
         """Collect bindings from the menus, side bar and main window."""
         title_bar = TitleBar(self.window)
         left_bar = LeftBar(self.window)
+        title_bar.fileToolBtn.setMenu(left_bar.create_file_menu(title_bar.fileToolBtn))
         actions = [
             action
-            for button in (*title_bar.findChildren(QToolButton), left_bar.openBtn)
+            for button in title_bar.findChildren(QToolButton)
             if button.menu() is not None
             for action in button.menu().actions()
         ]
